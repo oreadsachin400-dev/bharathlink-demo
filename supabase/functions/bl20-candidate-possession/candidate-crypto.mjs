@@ -9,6 +9,7 @@ export function cleanP256PublicJwk(jwk){
 }
 export async function validatePublicKeys(ecdhJwk,signJwk,subtle=crypto.subtle){
   if(!cleanP256PublicJwk(ecdhJwk)||!cleanP256PublicJwk(signJwk)) return false;
+  if(ecdhJwk.x===signJwk.x && ecdhJwk.y===signJwk.y) return false;
   try {
     await subtle.importKey("jwk", {...ecdhJwk,ext:true,key_ops:[]},
       {name:"ECDH",namedCurve:"P-256"},false,[]);
