@@ -1,7 +1,7 @@
 // TEST ONLY, possession is NOT verification/approval. Deployed hard-disabled.
 // Never enable without reviewed Android authenticated-session binding.
 import {validatePublicKeys,verifyCandidateSignature,sha256Hex}
-  from "./candidate-crypto-review-v2.mjs";
+  from "./candidate-crypto.mjs";
 
 const FEATURE_RELEASED=false; // deliberately non-configurable from environment
 const ALLOWED_ORIGIN="https://bharathlink-20-test.netlify.app";
