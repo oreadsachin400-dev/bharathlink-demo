@@ -1,0 +1,16 @@
+name: Candidate key review v2
+on:
+  push:
+    branches: [bharathlink-phase7d-offline-http-proof-ci-test]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/candidate-possession-review-v2.test.mjs
