@@ -17,6 +17,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test review/identity/device-registration-boundary.test.mjs
+      - run: node --test review/identity/provider-evidence-fields.test.mjs
       - run: node --check review/identity/device-status-view.mjs
       - run: node --check review/identity/profile-mount.mjs
       - name: Validate embedded app script
