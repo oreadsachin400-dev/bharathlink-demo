@@ -19,3 +19,28 @@ jobs:
       - run: node --test review/identity/device-registration-boundary.test.mjs
       - run: node --check review/identity/device-status-view.mjs
       - run: node --check review/identity/profile-mount.mjs
+      - name: Validate embedded app script
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.active=False
+                  self.scripts=[]
+              def handle_starttag(self, tag, attrs):
+                  if tag=='script':
+                      assert not dict(attrs).get('src'), 'Unexpected external script'
+                      self.active=True
+                      self.scripts.append('')
+              def handle_data(self, data):
+                  if self.active: self.scripts[-1]+=data
+              def handle_endtag(self, tag):
+                  if tag=='script': self.active=False
+          p=Scripts()
+          p.feed(Path('index.html').read_text(encoding='utf-8'))
+          assert len(p.scripts)==1 and p.scripts[0].strip()
+          Path('/tmp/bharathlink-app.js').write_text(p.scripts[0],encoding='utf-8')
+          PY
+          node --check /tmp/bharathlink-app.js
