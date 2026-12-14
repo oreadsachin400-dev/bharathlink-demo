@@ -1,0 +1,48 @@
+/* Keep the test screen independent of the legacy shell's theme. */
+#app .blid-check {
+  color-scheme:light;
+  background:#fff;
+  color:#14263a;
+  width:100%;
+  max-width:34rem;
+  margin:0 auto;
+  padding:20px;
+  overflow:auto;
+  max-height:92dvh;
+  line-height:1.55;
+  border-radius:16px;
+}
+#app .blid-check :is(h1,h2,h3,label,p,li,ol,strong,.hint) {
+  color:#14263a;
+  opacity:1;
+}
+#app .blid-check label {display:block;font-weight:650}
+#app .blid-check .input {
+  display:block;
+  width:100%;
+  background:#fff;
+  color:#102336;
+  caret-color:#102336;
+  border:2px solid #52677d;
+  margin-top:6px;
+  font-size:16px;
+}
+#app .blid-check .btn {
+  background:#134c77;
+  color:#fff;
+  border:2px solid #134c77;
+  opacity:1;
+  min-height:48px;
+}
+#app .blid-check .btn:disabled {background:#46596a;border-color:#46596a}
+#app .blid-check :is(input,button):focus-visible {outline:3px solid #9a4000;outline-offset:3px}
+#app .blid-check [role=status]:not(:empty) {
+  color:#103452;
+  background:#e6f2ff;
+  padding:12px;
+  border-radius:8px;
+  overflow-wrap:anywhere;
+}
+#app .blid-check ol {padding-left:1.4rem}
+#app .blid-check li {margin:8px 0}
+#app .blid-check [hidden] {display:none}

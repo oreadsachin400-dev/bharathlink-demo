@@ -9,6 +9,7 @@ function inject(anchor, replacement) {
   assert.equal(html.split(anchor).length, 2, 'Unexpected app source around '+anchor);
   html = html.replace(anchor, () => replacement);
 }
+inject('</head>', '<style>'+read('guided.css')+'</style></head>');
 const original = html.match(/SUPABASE_URL: 'https:\/\/([a-z]{20})\.supabase\.co'/)[1];
 html = html.replaceAll(original,ref)
   .replace(/SUPABASE_PUBLISHABLE_KEY: '[^']+'/, "SUPABASE_PUBLISHABLE_KEY: '"+key+"'")

@@ -54,6 +54,31 @@ def respond(route):
                   headers={'Access-Control-Allow-Origin':'*','Content-Type':'application/json'})
 
 
+def contrast(page):
+    samples = page.locator('.blid-check').evaluate("""root => {
+      const rgb = s => s.match(/[0-9.]+/g).map(Number);
+      const luminance = rgb => rgb.slice(0,3).reduce((sum,n,i) => {
+        const v=n/255;
+        return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+      },0);
+      return [...root.querySelectorAll('h1,p,label,input,button,li')].filter(el =>
+        el.getClientRects().length && (el.textContent || el.tagName==='INPUT')).map(el=>{
+        const style=getComputedStyle(el);
+        let bg, opacity=1;
+        for(let p=el;p;p=p.parentElement){
+          const css=getComputedStyle(p);
+          opacity*=Number(css.opacity);
+          const c=rgb(css.backgroundColor);
+          if(!bg && c[3]!==0) bg=c;
+        }
+        const fg=rgb(style.color);
+        const a=luminance(fg), b=luminance(bg);
+        return [el.tagName,(Math.max(a,b)+.05)/(Math.min(a,b)+.05),opacity,fg[3]??1,bg[3]??1];
+      });
+    }""")
+    assert samples and all(r>=4.5 and o==f==b==1 for _,r,o,f,b in samples),samples
+    print('Minimum measured text contrast', round(min(row[1] for row in samples),2))
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
     p=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
@@ -61,12 +86,16 @@ with sync_playwright() as pw:
     p.add_init_script('const delay=window.setTimeout;window.setTimeout=(fn,n,...a)=>delay(fn,n>60000?1:n,...a)')
     p.set_default_timeout(3500)
     p.goto('http://localhost:3000/#/blid-check')
+    for mode in ['dark','light']:
+        p.emulate_media(color_scheme=mode)
+        contrast(p)
     for label in 'AB':
         p.get_by_label('TEST email').fill(label+'@example.invalid')
         p.get_by_label('Password').fill('mock-only')
         p.get_by_text('Sign in as '+label,exact=True).click()
         expect(p.locator('ol')).to_contain_text(label+' • Own mapping and profile passed')
     expect(p.locator('body')).to_contain_text('All signed checks passed')
+    contrast(p)
     assert selectors==[True,True] and closed=={0,1}
     assert p.evaluate('localStorage.length+sessionStorage.length')==0
     print('PASS offline guided A/B, actual profile component, selectors, logout, expiry UI, no web storage')

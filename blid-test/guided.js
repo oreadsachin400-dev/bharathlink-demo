@@ -16,7 +16,7 @@ function guidedBlid() {
   const form = h('form',{class:'stack',onSubmit:run},
     h('label',null,'TEST email',email), h('label',null,'Password',pass),submit);
   const root = document.getElementById('app');
-  root.replaceChildren(h('main',{style:'max-width:34rem;margin:auto;padding:20px;overflow:auto;max-height:92dvh'},
+  root.replaceChildren(h('main',{class:'blid-check'},
     h('h1',null,'BLID session check'),
     h('p',null,'Use only the two dedicated TEST accounts. Sign in as A, then B. This check signs out its own sessions. Keep this tab open until expiry.'),
     form,progress,log,view));
