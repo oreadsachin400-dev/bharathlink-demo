@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://fsdusofbpwdrdvgexxyw.supabase.co; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Phase 1B · BharathLink TEST</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f7;color:#112d43;font:16px/1.5 system-ui,sans-serif}
+main{max-width:35rem;margin:auto;padding:18px 15px 48px}header{color:#084e52;font-size:.8rem;letter-spacing:.1em;font-weight:800}
+h1{font-size:1.65rem;line-height:1.2;margin:8px 0}h2{font-size:1.18rem;margin:0 0 6px}
+p{margin:6px 0 14px}section,ol{background:white;border:1px solid #c5d3df;border-radius:16px;padding:16px;margin:14px 0}
+label{display:block;font-weight:650}input,button{font:inherit;padding:11px;width:100%;border-radius:9px}
+input{border:2px solid #597083;margin:4px 0 12px;background:white;color:#132942}button{font-weight:700;color:white;background:#084e52;border:0;min-height:48px}
+button:disabled{background:#46596b}button:focus-visible,input:focus-visible{outline:3px solid #9a4300;outline-offset:3px}
+ol{padding:0 14px;list-style:none}li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 0}
+li+li{border-top:1px solid #d5e0e7}b{background:#e6eef4;color:#2c4555;border-radius:6px;padding:4px 7px;font-size:.78rem}
+[data-state=PASS]{color:#064e34;background:#d7f7e8}[data-state=FAIL]{color:#82181c;background:#ffe3e4}
+[data-state=WAITING]{color:#633400;background:#fff0bf}
+#summary{padding:13px;border-radius:10px;font-weight:650}#summary:empty{display:none}
+small{display:block;font-size:.91rem;color:#334f60}
+</style>
+<main>
+<header>BHARATHLINK　/　TEST ONLY</header>
+<h1>Mobile binding · Phase 1B</h1>
+<p>Synthetic numbers only. This checks a lost-number replacement, not password reset or full account recovery.</p>
+<div id="summary" role="status" aria-live="polite"></div>
+<section id="signin">
+<h2 id="title">Sign in as TEST A</h2>
+<p id="hint">Use the dedicated TEST account. Then sign in as B to run the checks. No phone number or OTP is needed.</p>
+<form autocomplete="off">
+<label>TEST email<input type="email" id="mail" required autocomplete="off" autocapitalize="none"></label>
+<label>Password<input type="password" id="pw" required autocomplete="off"></label>
+<button id="submit">Continue as A</button>
+</form>
+<button id="retry" hidden>Sign in again</button>
+</section>
+<ol id="list" aria-label="Mobile acceptance results"></ol>
+<small>Only synthetic bindings change. Progress stays on TEST. The page signs out its own sessions. Return here after the hold and sign in as A again.</small>
+</main>
+<script>
+'use strict';
+const base='https://fsdusofbpwdrdvgexxyw.supabase.co';
+const key='__TEST_PUBLISHABLE__';
+const $=id=>document.getElementById(id);
+const form=document.querySelector('form');
+const checks=[
+  [1,'Link two numbers to A'],[1,'Reject approval replay'],[1,'Protect the last number'],
+  [2,'Reject duplicate ownership'],[3,'Unlink the spare number'],[3,'Change A’s number'],
+  [3,'Reject stale proof after release'],[4,'Recycle number to B without transferring BLID'],
+  [4,'Reject cross-account unlink'],[5,'Require independent proof and honor cancellation'],
+  [5,'Enforce 24-hour hold'],[6,'Block foreign recovery actions'],
+  [7,'Require fresh number proof and recover'],[7,'Reject recovery replay'],
+  [7,'Both BLIDs unchanged through recovery']
+];
+const sessions={};
+let account='A', phase=0, busy=false, saved;
+function render(state='NEXT'){
+  $('list').replaceChildren(...checks.map(([end,label])=>{
+    const row=document.createElement('li'),tag=document.createElement('b');
+    tag.textContent=tag.dataset.state=end<=phase?'PASS':end===phase+1?state:'PENDING';
+    row.append(label,tag);
+    return row;
+  }));
+}
+function show(state,message){
+  $('summary').dataset.state=state;
+  $('summary').textContent=message;
+}
+async function post(path,payload,jwt){
+  const headers={'Content-Type':'application/json',apikey:key};
+  if(jwt) headers.Authorization='Bearer '+jwt;
+  const res=await fetch(base+path,{method:'POST',headers,credentials:'omit',redirect:'error',
+    cache:'no-store',signal:AbortSignal.timeout(18000),body:JSON.stringify(payload)});
+  if(!res.ok) throw Error('Request failed');
+  return res.status===204?null:res.json();
+}
+async function step(who,index){
+  const d=await post('/rest/v1/rpc/blid_test_android_phase1b',{p_phase:index},sessions[who]);
+  if(d?.environment!=='TEST'||d.status!=='SYNTHETIC_TEST_ONLY'||d.account!==who||
+    !Number.isInteger(d.phase)||d.phase<0||d.phase>7||(index!==-1&&d.phase!==index+1))
+    throw Error('Incorrect account or blocked step');
+  return d;
+}
+async function closeSessions(){
+  const values=Object.values(sessions);
+  for(const who of Object.keys(sessions)) delete sessions[who];
+  const results=await Promise.allSettled(values.map(jwt=>post('/auth/v1/logout?scope=local',{},jwt)));
+  if(results.some(r=>r.status==='rejected')) $('summary').append(' Warning: server sign-out could not be confirmed.');
+}
+function finish(state,message){
+  form.hidden=true;
+  $('title').textContent=state==='PASS'?'Complete':state==='WAITING'?'Return after the hold':'Check stopped';
+  $('hint').textContent=state==='PASS'?'All mobile checks passed. Synthetic bindings only.':
+    'Progress is saved. Sign in as A to resume. Expired or cancelled requests require operator review.';
+  $('retry').hidden=state==='PASS';
+  show(state,message);
+}
+function local(t){return new Date(t).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});}
+async function advance(){
+  while(phase<7){
+    if(phase===6){
+      const now=Date.parse(saved.server_time),start=Date.parse(saved.ready),end=Date.parse(saved.deadline);
+      if(!(start<end && now<end)) throw Error('Window closed');
+      if(now<start){
+        render('WAITING');
+        finish('WAITING','PASS · First 12 checks. Both BLIDs unchanged so far. Return after '+
+          local(start+60000)+' and before '+local(end)+' (device time).');
+        return;
+      }
+    }
+    show('NEXT','Checking · '+checks.find(([end])=>end===phase+1)[1]);
+    saved=await step([1,3,5].includes(phase)?'B':'A',phase);
+    phase=saved.phase;
+    render();
+  }
+  finish('PASS','PASS · All 15 checks. Both permanent TEST BLIDs are unchanged.');
+}
+$('retry').onclick=()=>location.reload();
+form.onsubmit=async event=>{
+  event.preventDefault();
+  if(busy) return;
+  busy=true;
+  $('submit').disabled=true;
+  let keep=false, running=false;
+  try{
+    show('NEXT','Signing in to TEST…');
+    const response=post('/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('pw').value});
+    form.reset();
+    const {access_token}=await response;
+    if(!access_token) throw Error();
+    sessions[account]=access_token;
+    saved=await step(account,-1);
+    phase=saved.phase;
+    render();
+    if(account==='A' && phase<6){
+      account='B';
+      $('title').textContent='Sign in as TEST B';
+      $('hint').textContent='This starts or resumes the approved synthetic operations for A and B. Keep this tab open until results appear.';
+      $('submit').textContent='Sign in as B and run checks';
+      show('NEXT','A confirmed. Use the second dedicated account.');
+      $('mail').focus();
+      keep=true;
+      return;
+    }
+    running=true;
+    form.hidden=true;
+    await advance();
+  }catch{
+    if(running) render('STOPPED');
+    finish('FAIL',running?'FAIL · '+(phase===6?'Recovery incomplete. Check the recovery window and connection.':'Step could not be confirmed. Sign in again to check saved progress.'):
+      'FAIL · Could not confirm TEST '+account+'. Check the account, connection and run status.');
+  }finally{
+    if(!keep) await closeSessions();
+    busy=false;
+    $('submit').disabled=false;
+  }
+};
+render();
+</script>
+</html>

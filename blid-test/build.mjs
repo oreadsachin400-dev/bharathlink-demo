@@ -58,3 +58,7 @@ for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(m
 const dir = new URL('./dist/',import.meta.url);
 mkdirSync(dir,{recursive:true});
 writeFileSync(new URL('index.html',dir),html);
+const mobile = read('phase1b.html').replace('__TEST_PUBLISHABLE__',key);
+assert.deepEqual([...new Set(mobile.match(/[a-z]{20}\.supabase\.co/g))],[ref+'.supabase.co']);
+new Script(mobile.match(/<script>([\s\S]*?)<\/script>/)[1]);
+writeFileSync(new URL('phase1b.html',dir),mobile);
