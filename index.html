@@ -6059,6 +6059,20 @@ const Views = {
           KvRow('Verified legal name', q.legal_name_verified ? (q.verified_legal_name || q.legal_name || 'Verified') : 'Not verified'))
       );
       renderProfile(p);
+      // Isolated TEST read-only identity status. Never issue or display a synthetic BLID.
+      const identityBox=h('p', {class:'hint section','aria-live':'polite'}, 'Identity status unavailable');
+      const identityToken=Supabase.accessToken;
+      const identityHost='https://fsdusofbpwdrdvgexxyw.supabase.co';
+      if(CONFIG.SUPABASE_URL===identityHost && identityToken && Supabase.authSubject(identityToken)===p.user_id){
+        void (async()=>{
+          try{
+            const v=await Supabase.request('/rest/v1/rpc/get_my_blid_status_v1',{method:'POST',body:'{}'},false);
+            if(!identityBox.isConnected || Supabase.accessToken!==identityToken)return;
+            if(v?.schema_version===1 && v.environment==='TEST' && v.identity_state==='NOT_ISSUED' && v.blid===null && v.person_verified===false)
+              identityBox.textContent='Permanent BLID: Not issued — authorised identity provider pending (TEST)';
+          }catch(_){}
+        })();
+      }
 
       const saveMsg = h('div', { 'aria-live': 'polite' });
       const saveBtn = Button('Save profile to Supabase', { onClick: async () => {
@@ -6137,6 +6151,7 @@ const Views = {
         Notice('info', [h('strong', null, 'Supabase profile connected successfully.'), h('br'),
           'Phone OTP remains disabled for now.']),
         profileBox,
+        identityBox,
         h('div', { class: 'section' },
           h('h2', null, 'Profile update test'),
           h('div', { class: 'field' }, h('label', null, 'Display name'), nameInput),
