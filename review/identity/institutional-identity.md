@@ -1,0 +1,7 @@
+# Institutional identity — proposed design
+
+BLID identifies a person. BLOID and BLGID are proposed public-facing categories for business/organisation and government institutions, using a common organisation identity backend. Do not replace existing entity IDs or issue new credentials in this review.
+
+Government institutions: verify establishment and jurisdiction against authoritative department records; verify official contact endpoints separately through control evidence and department confirmation. Directory listing alone is insufficient. Landlines need a suitable control challenge or authorised telecom/department evidence, not personal Aadhaar. Verify the officer's personal identity separately and obtain department-backed, scoped, expiring authority. Transfer or retirement revokes authority without deleting institutional identity. Number reassignment revokes endpoint binding without transferring institutional identity. Government badge requires authoritative institutional verification; ordinary PSTN caller ID is not authenticated origin. Verified does not mean safe.
+
+Police stations, public hospitals and schools may be subordinate institutions; parent department approval, branch identity and jurisdiction must be independently checked. No self-approved government badge. Disputed or unavailable evidence stays pending. No government partnership or real verification claimed. Existing entity profiles, endpoints and authority records must be mapped and audited before implementation. Production and pending recovery workflow unchanged.
