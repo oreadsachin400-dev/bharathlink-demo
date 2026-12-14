@@ -64,3 +64,5 @@ On 14 December 2026 at 08:18:44 UTC the second password sign-in returned HTTP 40
 The updated screen rejects reuse of A’s email before submitting B. For an invalid credential response, it clears the password and allows manual correction in the same tab. A stays in memory during the original three-minute window, which retries cannot extend. Keep Chrome visible. Use **Sign out A and stop** to exit early. If the window ends, sign in as A again. This UI timeout does not change JWT lifetime or the recovery hold. No credentials should be shared in chat.
 
 [Phase 1C device trust, operator procedure and Android instructions](../docs/BLID-device-TEST.md)
+
+[Phase 1D SIM gate and browser acceptance](../docs/BLID-1D-TEST.md)

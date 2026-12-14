@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';connect-src https://fsdusofbpwdrdvgexxyw.supabase.co;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>BharathLink · SIM security lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef4f5;color:#10293c;font:16px/1.5 system-ui,sans-serif}
+main{max-width:36rem;margin:auto;padding:20px 16px 48px}
+header{font-weight:800;font-size:.8rem;color:#174c56;letter-spacing:.1em}
+h1,h2{line-height:1.2;margin:8px 0}h1{font-size:1.8rem}h2{font-size:1.2rem}
+p{margin:8px 0 14px}section{background:white;border:1px solid #c6d7da;border-radius:18px;padding:16px;margin:15px 0}
+input,button,select{font:inherit;width:100%;display:block;padding:11px;border:2px solid #516779;border-radius:9px;margin:6px 0 14px;color:#0e2942;background:white}
+button{background:#07514e;color:white;border-color:#07514e;font-weight:700;min-height:48px}
+button:disabled{background:#425a68}button.alt{background:white;color:#143955}
+small{font-size:.91rem;color:#334f60}label{font-weight:650}
+:focus-visible{outline:3px solid #a13d00;outline-offset:3px}
+.notice,#state,#example{padding:12px;border-radius:10px;font-weight:600;overflow-wrap:anywhere}
+.notice{background:#fff0c3;color:#603300}#state,#example{background:#e6eef9;color:#103958}
+#state[data-kind=PASS]{background:#d5f6e9;color:#064731}
+#state[data-kind=FAIL]{background:#ffe4e3;color:#821d28}
+canvas{display:block;margin:auto;max-width:100%;height:auto} [hidden]{display:none!important}
+</style>
+<main>
+<header>BHARATHLINK　/　PHASE 1D　/　TEST</header>
+<h1>SIM security lab</h1>
+<p class="notice">No SIM or carrier verification. This page cannot read your SIM. Do not enter phone numbers or OTPs.</p>
+<section>
+<h2>1 · Live browser check</h2>
+<p>Use TEST B on the browser you trusted in Phase 1C. Leave A’s recovery untouched. A revoked browser must stay blocked.</p>
+<div id="state" role="status">Ready. A trusted device alone cannot prove SIM presence.</div>
+<form id="login" autocomplete="off">
+<label>TEST B email<input id="mail" type="email" autocapitalize="none" required></label>
+<label>Password<input id="pw" type="password" required></label>
+<button>Check access</button>
+</form>
+<div id="actions" hidden>
+<button id="again">Check again</button>
+<div id="web" hidden>
+<p>Operator-assigned synthetic web channel. Only link to your trusted TEST phone. Compare both codes before confirming.</p>
+<button id="pair">Generate single-use QR</button>
+<div id="qr"></div><p id="match"></p>
+<button id="use" hidden>Check linked access</button>
+<button id="end" hidden>End web link</button>
+</div>
+<div id="phone" hidden>
+<p>Operator-assigned synthetic phone fixture. This does not read the handset.</p>
+<label>Fixture<select id="slots"></select></label>
+<button id="bind">Bind fresh synthetic proof</button>
+<label>Scan TEST QR locally<input id="scan" type="file" accept="image/*" capture="environment"></label>
+<small id="camera"></small>
+</div>
+<button class="alt" id="logout">Sign out of TEST</button>
+</div>
+</section>
+<section>
+<h2>2 · Simulated examples</h2>
+<p>Explore expected outcomes from the database tests. This selector does not send evidence or change your account.</p>
+<label>Scenario<select id="scenario"></select></label>
+<div id="example" aria-live="polite"></div>
+</section>
+<small>Device trust, number control and SIM evidence are separate. No legal identity verification. QR pairing requires two independently provisioned TEST endpoints.</small>
+</main>
+<script>__QR_LOCAL__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const examples=[
+ ['Missing evidence','UNKNOWN · Block access even on a trusted browser.'],
+ ['Registered SIM present','SIMULATED · Fresh evidence plus device proof and an active number binding are required.'],
+ ['Removed or ported','UNVERIFIED · Stop access and require fresh proof.'],
+ ['Swapped, moved or deactivated','REVOKED · Retire the previous credential.'],
+ ['Dual SIM and eSIM','SIMULATED · Check each registered line separately. Migration retires the old credential.'],
+ ['Roaming','SIMULATED · A fresh match for the registered SIM can continue. Roaming alone proves nothing.'],
+ ['Lost or recycled number','BLOCKED · Recovery requires independent evidence. No transfer of the original BLID.'],
+ ['Evidence timed out','EXPIRED · The synthetic proof lasts at most two minutes.'],
+ ['Linked web session','SIMULATED · At most six hours. Fresh evidence and two live sessions are still required.']
+];
+examples.forEach(([name],i)=>$('scenario').add(new Option(name,i)));
+$('scenario').onchange=()=>$('example').textContent=examples[$('scenario').value][1];
+$('scenario').onchange();
+const base='https://fsdusofbpwdrdvgexxyw.supabase.co',pub='__TEST_PUBLISHABLE__';
+const expected='ac06b922b7c6f07b2dc24e1d13bd7d0523dbf1b2336ef94522286b0178efa4fd';
+const enc=new TextEncoder(),hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
+const digest=async t=>hex(await crypto.subtle.digest('SHA-256',enc.encode(t)));
+let token,claims,local,blid,link,timer,busy=false;
+function note(kind,text){$('state').dataset.kind=kind;$('state').textContent=kind+' · '+text;}
+function requireOK(x){if(!x)throw Error('unconfirmed');}
+async function post(path,body){
+ const headers={apikey:pub,'Content-Type':'application/json'};
+ if(token)headers.Authorization='Bearer '+token;
+ const r=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(body),credentials:'omit',
+   redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+ requireOK(r.ok);
+ return r.status===204?null:r.json();
+}
+function loadKey(){
+ return new Promise((resolve,reject)=>{
+   const req=indexedDB.open('bharathlink-device-test-v1');
+   req.onupgradeneeded=()=>req.transaction.abort();
+   req.onerror=()=>reject(Error('missing'));
+   req.onsuccess=()=>{
+     const db=req.result;
+     if(!db.objectStoreNames.contains('keys')){db.close();reject(Error('missing'));return;}
+     const lookup=db.transaction('keys').objectStore('keys').get(expected);
+     lookup.onsuccess=()=>resolve(lookup.result);
+     lookup.onerror=()=>reject(Error('missing'));
+     db.close();
+   };
+ });
+}
+async function signed(op,ref=null,code=null){
+ const body={p_device:local.id,p_op:op,p_ref:ref,p_code:code,p_nonce:null,p_mac:null};
+ const path='/rest/v1/rpc/blid_test_sim_v1', c=await post(path,body);
+ requireOK(c.origin==='SYNTHETIC_TEST_ONLY');
+ if(c.status==='DENIED')return c;
+ const msg=['BLID1D','fsdusofbpwdrdvgexxyw',blid,claims.sub,claims.session_id,local.id,op,ref||'-',await digest(code||''),c.nonce].join('|');
+ requireOK(c.status==='CHALLENGE'&&c.message===msg);
+ body.p_nonce=c.nonce;
+ body.p_mac=hex(await crypto.subtle.sign('HMAC',local.key,enc.encode(msg)));
+ const result=await post(path,body);
+ requireOK(result.origin==='SYNTHETIC_TEST_ONLY'&&!result.telecom_verified&&!result.identity_verified);
+ return result;
+}
+function clearQR(){clearTimeout(timer);$('qr').replaceChildren();$('match').textContent='';}
+function draw(code){
+ clearQR();
+ const q=qrcode(0,'M');q.addData('BL1D:'+code);q.make();
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),size=q.getModuleCount();
+ canvas.width=canvas.height=(size+8)*6;
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#000';
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(q.isDark(y,x))ctx.fillRect((x+4)*6,(y+4)*6,6,6);
+ $('qr').append(canvas);
+ timer=setTimeout(clearQR,90000);
+}
+async function inspect(){
+ clearQR();
+ $('phone').hidden=$('web').hidden=true;
+ const r=await signed('STATUS');
+ if(r.status==='DENIED'){note('BLOCKED','Device or session not authorized. No SIM access.');return;}
+ requireOK(r.status==='SYNTHETIC_TEST_ONLY'&&Array.isArray(r.bindings));
+ if(r.channel==='UNASSIGNED'){
+   requireOK((await signed('USE',crypto.randomUUID())).status==='DENIED');
+   note('PASS','Browser proof accepted. Missing SIM evidence correctly blocked. Carrier verification unavailable.');
+ }else if(r.channel==='WEB'){
+   $('web').hidden=false; note('TEST','Web fixture. Pairing required for covered access.');
+ }else{
+   requireOK(r.channel==='SIMULATED_NATIVE');
+   $('phone').hidden=false;$('slots').replaceChildren();
+   for(const b of r.bindings)$('slots').add(new Option('Slot '+b.slot+' · '+b.form+' · simulated '+b.state,b.id));
+   $('bind').hidden=!r.bindings.length;
+   note('TEST','Simulated native evidence only. No device SIM reading.');
+ }
+}
+async function signout(){
+ clearQR();
+ try{if(token) await post('/auth/v1/logout?scope=local',{});}
+ finally{token=claims=local=blid=link=null;$('login').hidden=false;$('actions').hidden=true;
+   $('phone').hidden=$('web').hidden=$('use').hidden=$('end').hidden=true;$('slots').replaceChildren();}
+}
+async function run(fn){
+ if(busy)return;busy=true;
+ try{await fn();}catch{
+   clearQR();note('FAIL','Could not confirm the request. Check TEST B sign-in, the trusted browser and your connection.');
+ }finally{busy=false;}
+}
+$('login').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const reply=post('/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('pw').value});
+ $('login').reset();token=(await reply).access_token;
+ try{
+   claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+   const p=await post('/rest/v1/rpc/blid_test_profile_v2',{});
+   requireOK(claims.iss===base+'/auth/v1'&&p.environment==='TEST'&&p.status==='SYNTHETIC_TEST_ONLY'&&
+     p.identity_verified===false&&await digest(claims.sub+'|'+p.blid)===expected);
+   blid=p.blid;
+   local=await loadKey().catch(()=>null);
+   if(!local){await signout();note('BLOCKED','No Phase 1C browser key. Use the trusted browser.');return;}
+   requireOK(local.key.extractable===false);
+   $('actions').hidden=false;$('login').hidden=true;await inspect();
+ }catch(error){await signout();throw error;}
+});};
+$('again').onclick=()=>run(inspect);
+$('logout').onclick=()=>run(async()=>{await signout();note('DONE','TEST session signed out.');});
+$('pair').onclick=()=>run(async()=>{
+ const r=await signed('PAIR');requireOK(r.status==='SCAN_REQUIRED'&&/^[0-9a-f]{64}$/.test(r.qr));
+ link=r.id;draw(r.qr);$('match').textContent='Compare '+(await digest(r.qr)).slice(0,12)+' · expires in 90 seconds';
+ $('use').hidden=$('end').hidden=false;
+});
+$('use').onclick=()=>run(async()=>{
+ clearQR();const r=await signed('USE',link);
+ note(r.status==='SIMULATED_ACCESS'?'TEST':'BLOCKED',r.status==='SIMULATED_ACCESS'?'Synthetic access allowed for this check only.':'No linked access.');
+});
+$('end').onclick=()=>run(async()=>{
+ clearQR();requireOK((await signed('LOGOUT',link)).status==='REVOKED');
+ $('use').hidden=$('end').hidden=true;note('DONE','Web link ended.');
+});
+$('bind').onclick=()=>run(async()=>{
+ const r=await signed('BIND',$('slots').value);note('TEST',r.status==='BOUND'?'Synthetic fixture bound.':'No new binding authorized.');
+});
+if(!window.BarcodeDetector){$('scan').disabled=true;$('camera').textContent='This browser cannot scan QR locally. No image upload is available.';}
+$('scan').onchange=()=>run(async()=>{
+ const f=$('scan').files[0];$('scan').value='';requireOK(f&&f.size<12000000);
+ const image=await createImageBitmap(f);let codes;
+ try{codes=await new BarcodeDetector({formats:['qr_code']}).detect(image);}finally{image.close();}
+ requireOK(codes.length===1&&/^BL1D:[0-9a-f]{64}$/.test(codes[0].rawValue));
+ const value=codes[0].rawValue.slice(5);
+ if(!confirm('Only link your own TEST browser. Does its code match '+(await digest(value)).slice(0,12)+'?'))return;
+ const r=await signed('RELINK',$('slots').value,value);
+ note('TEST',r.status==='LINKED'?'Synthetic web session linked.':'Link rejected.');
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearQR();});
+</script>
+</html>
