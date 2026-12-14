@@ -1,0 +1,8 @@
+{
+  "name": "bharathlink-20-test",
+  "compatibility_date": "2026-12-12",
+  "assets": {
+    "directory": "../../.review-preview-assets"
+  },
+  "preview_urls": true
+}
