@@ -1,0 +1,21 @@
+name: Identity review checks (no deployment)
+on:
+  push:
+    branches: [review/verified-call-evidence-v1]
+    paths:
+      - 'review/identity/**'
+      - 'index.html'
+      - '.github/workflows/identity-review-check.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test review/identity/device-registration-boundary.test.mjs
+      - run: node --check review/identity/device-status-view.mjs
+      - run: node --check review/identity/profile-mount.mjs
