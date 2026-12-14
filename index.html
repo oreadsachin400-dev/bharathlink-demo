@@ -5971,29 +5971,52 @@ const Views = {
         h('span', { class: 'eco__core' }, Icon('shield', 20), 'Your identity'),
         h('ul', { class: 'eco__spokes', 'aria-label': 'Services connected to your identity' },
           [['phone', 'Calls'], ['chat', 'Messages'], ['mail', 'Mail'], ['rupee', 'Pay']].map(([ic, l]) => h('li', null, Icon(ic), l)))),
-      h('p', { class: 'welcome__lede' }, 'Calling, messaging, mail and payments, all anchored to your mobile number and one trusted identity.'),
+      h('p', { class: 'welcome__lede' }, 'Designed around one permanent identity, with changeable mobile numbers and future connected services.'),
       h('div', { class: 'welcome__actions' }, Button('Get started', { variant: 'marigold', onClick: () => Router.go('/mobile') }), CONFIG.SUPABASE_URL === 'https://fsdusofbpwdrdvgexxyw.supabase.co' ? Button('Existing email account — TEST', { variant: 'secondary', onClick: () => Router.go('/existing-test-login') }) : null),
       h('p', { class: 'welcome__note' }, 'Backend-connected prototype. Verification statuses come only from protected server-controlled fields; real provider APIs are not connected yet.'));
   },
 
   existingTestLogin() {
-    const email=h('input',{class:'input',type:'email',autocomplete:'username',placeholder:'Existing test email',required:true});
-    const password=h('input',{class:'input',type:'password',autocomplete:'current-password',placeholder:'Password',required:true});
+    const host='https://fsdusofbpwdrdvgexxyw.supabase.co';
+    const email=h('input',{class:'input',type:'email',autocomplete:'username',placeholder:'Existing test email',required:true,'aria-label':'Existing test email'});
+    const password=h('input',{class:'input',type:'password',autocomplete:'current-password',placeholder:'Password',required:true,'aria-label':'Password'});
     const status=h('div',{'aria-live':'polite'});
     const btn=Button('Sign in',{type:'submit'});
+    let token=null, disposed=false, busy=false;
+    const headers=()=>({'apikey':CONFIG.SUPABASE_PUBLISHABLE_KEY,'Authorization':'Bearer '+token});
+    const revoke=async()=>{
+      if(!token)return true;
+      const authHeaders=headers();token=null;
+      try{return (await fetch(host+'/auth/v1/logout?scope=local',{method:'POST',headers:authHeaders})).ok;}catch(_){return false;}
+    };
+    Lifecycle.add(()=>{disposed=true;void revoke();});
     const form=h('form',{onSubmit:async e=>{
       e.preventDefault();
-      if(CONFIG.SUPABASE_URL!=='https://fsdusofbpwdrdvgexxyw.supabase.co')return;
-      btn.disabled=true;
+      if(busy||disposed||CONFIG.SUPABASE_URL!==host)return;
+      busy=true;btn.disabled=true;status.replaceChildren();
       try{
-        await Supabase.signInWithPassword(email.value.trim(),password.value);
+        const response=await fetch(host+'/auth/v1/token?grant_type=password',{method:'POST',headers:{'apikey':CONFIG.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email:email.value.trim(),password:password.value})});
         password.value='';
-        const p=await Supabase.syncMyProfile();
-        if(!status.isConnected){Supabase.clearTestSession();return;}
-        status.replaceChildren(Notice('info','Existing TEST account confirmed.'),h('dl',{class:'kv'},KvRow('Messaging ID',p.messaging_id||'—'),KvRow('BharathMail ID',p.bharatmail_address||'—')),h('p',null,'Permanent BLID not issued. Device approval remains on security hold.'),Button('Sign out',{onClick:()=>{Supabase.clearTestSession();status.replaceChildren();form.hidden=false;}}));
+        const auth=await response.json();
+        if(!response.ok||typeof auth.access_token!=='string')throw Error('auth');
+        token=auth.access_token;
+        if(disposed){await revoke();return;}
+        const ur=await fetch(host+'/auth/v1/user',{headers:headers()});
+        const user=await ur.json();
+        if(!ur.ok||!user.id||disposed)throw Error('user');
+        const pr=await fetch(host+'/rest/v1/profiles?select=user_id,messaging_id,bharatmail_address&user_id=eq.'+encodeURIComponent(user.id)+'&limit=2',{headers:headers()});
+        const rows=await pr.json();
+        if(!pr.ok||!Array.isArray(rows)||rows.length!==1||rows[0].user_id!==user.id||disposed)throw Error('profile');
+        const p=rows[0];
+        const ir=await fetch(host+'/rest/v1/rpc/get_my_blid_status_v1',{method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:'{}'});
+        const v=await ir.json();
+        if(disposed)throw Error('disposed');
+        const identity=ir.ok&&v?.schema_version===1&&v.environment==='TEST'&&v.identity_state==='NOT_ISSUED'&&v.blid===null&&v.person_verified===false?'Permanent BLID not issued (TEST).':'Identity status unavailable.';
+        const details=h('div',{style:'background:#17243b;color:#f3f6fc;padding:16px;border-radius:12px;overflow-wrap:anywhere;'},h('p',null,'Messaging ID: '+(p.messaging_id||'—')),h('p',null,'BharathMail ID: '+(p.bharatmail_address||'—')),h('p',null,identity+' Device approval unavailable in this view.'));
+        status.replaceChildren(Notice('info','Existing TEST account confirmed.'),details,Button('Sign out',{onClick:async()=>{status.replaceChildren();const ok=await revoke();if(!disposed){status.replaceChildren(Notice(ok?'info':'warn',ok?'Signed out.':'Local session cleared; server logout not confirmed.'));form.hidden=false;}}}));
         form.hidden=true;
-      }catch(_){Supabase.clearTestSession();status.replaceChildren(Notice('warn','TEST sign-in or profile confirmation failed.'));}
-      finally{password.value='';btn.disabled=false;}
+      }catch(_){await revoke();if(!disposed)status.replaceChildren(Notice('warn','TEST sign-in or profile confirmation failed.'));}
+      finally{password.value='';busy=false;btn.disabled=false;}
     }},email,password,btn);
     return Screen({title:'Existing email account — TEST',back:'/welcome',children:[Notice('dev','Existing accounts only. No registration or device approval.'),form,status]});
   },
@@ -6024,7 +6047,7 @@ const Views = {
       }
     }},
       Field({ id: 'mobile', label: 'Mobile number', input, error: err,
-        hint: 'This is the primary BharatLink account anchor. Indian +91, 91 and 0-prefixed formats are accepted.' }),
+        hint: 'Mobile number is a changeable binding, not a permanent identity. Indian +91, 91 and 0-prefixed formats are accepted.' }),
       btn
     );
 
