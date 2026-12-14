@@ -2265,7 +2265,7 @@ const Supabase = {
     const uid=this.authSubject();if(!uid)return false;
     let previous='';
     try{previous=String(localStorage.getItem(this.AUTH_LOCAL_SCOPE_KEY)||'');}catch(_){}
-    const changed=!!previous&&previous!==uid;
+    const changed=previous!==uid;
     if(changed){
       // Never carry device-local profile/status/demo data into another signed-in account.
       Store.reset();
@@ -2377,21 +2377,14 @@ const Supabase = {
     return true;
   },
   async syncMyProfile() {
-    let p = await this.myProfile();
-    // Display name is self-declared (not a verification claim). If an older
-    // test account has no server display name yet, publish the existing local
-    // display name so contacts/status viewer lists can show a human-readable
-    // name instead of only a technical Messaging ID. Trust fields are untouched.
-    if (p && !String(p.display_name || '').trim() && String(Store.state?.profile?.displayName || '').trim()) {
-      try {
-        const updated = await this.updateMyProfile({
-          displayName: String(Store.state.profile.displayName).trim().slice(0, 60),
-          ageStatus: p.age_status || Store.state.profile.ageStatus || 'unknown'
-        });
-        if (updated) p = updated;
-      } catch (_) {}
+    const token = this.accessToken;
+    const user = await this.currentAuthUser();
+    const p = await this.myProfile();
+    if (!token || this.accessToken !== token || !p || p.user_id !== user.id) {
+      throw new Error('Profile ownership or session could not be confirmed.');
     }
-    if (p) this.applyProfileToStore(p);
+    // Read-only synchronization: never publish local profile defaults.
+    this.applyProfileToStore(p);
     return p;
   },
   async currentAuthUser(allowRefresh = true) {
