@@ -14,6 +14,8 @@ token = "mock."+base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().r
 mapped = dict(environment="TEST", identity_verified=False, status="SYNTHETIC_TEST_ONLY", blid=blid)
 responses = [mapped, dict(mapped, identity_verified=True), dict(mapped, environment="OTHER"),
              dict(mapped, status="NOT_AVAILABLE", blid=None), None, mapped, mapped]
+mobile_calls = []
+ticket = '00000000-0000-4000-8000-000000000003'
 calls = []
 errors = []
 
@@ -36,6 +38,17 @@ def mock(route):
     elif path == "/rest/v1/profiles":
         assert req.method == "GET"
         data = [dict(user_id=user, display_name="Fixture")]
+    elif path == "/rest/v1/rpc/blid_test_mobile_v1":
+        assert req.method=='POST' and req.headers['authorization']=='Bearer '+token
+        payload=req.post_data_json
+        mobile_calls.append(payload)
+        data=dict(environment='TEST',status='NOT_AVAILABLE')
+        if payload['p_action']=='STATUS':
+            data.update(status='SYNTHETIC_TEST_ONLY',active_count=1,pending_recovery=ticket)
+        if payload['p_action']=='UNLINK':
+            data.update(status='RECOVERY_REQUIRED')
+        if payload['p_action']=='COMPLETE_RECOVERY':
+            data.update(status='SECURITY_HOLD')
     elif path == "/rest/v1/rpc/blid_test_profile_v2":
         calls.append((req.method, req.post_data, req.headers.get("authorization") == "Bearer "+token))
         data = responses.pop(0)
@@ -77,6 +90,19 @@ with sync_playwright() as pw:
     page.fill("#test-password", "mock-only")
     click("Sign in & test Supabase")
     body = page.locator("body")
+    page.on('dialog', lambda d:d.accept())
+    page.get_by_text('Synthetic mobile bindings and recovery',exact=True).click()
+    click('Check mobile bindings')
+    expect(body).to_contain_text('Active synthetic bindings · 1')
+    click('Complete recovery')
+    expect(body).to_contain_text('24-hour recovery hold')
+    page.get_by_label('Approved operation').select_option('UNLINK')
+    page.get_by_label('TEST approval UUID').fill(ticket)
+    click('Apply TEST approval')
+    expect(body).to_contain_text('last binding is protected')
+    assert mobile_calls==[dict(p_action=a,p_reference=r) for a,r in
+        [('STATUS',None),('COMPLETE_RECOVERY',ticket),('UNLINK',ticket)]]
+    print('PASS mocked binding status, recovery hold, last-binding protection')
     for expected in [blid, "BLID unavailable", "BLID unavailable", "No mapping available",
                      "BLID unavailable", blid]:
         click(action)

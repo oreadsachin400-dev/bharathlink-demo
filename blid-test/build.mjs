@@ -19,8 +19,8 @@ inject("async health() {\n    const res = await fetch(`${CONFIG.SUPABASE_URL}/re
   "async health() {\n    const res = await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/health`");
 inject("document.addEventListener('DOMContentLoaded', () => App.init());",
   read('guided.js')+"\ndocument.addEventListener('DOMContentLoaded', () => location.pathname === '/check' ? guidedBlid() : location.hash === '#/blid-check' ? guidedBlid() : App.init());");
-inject('const Supabase = {', read('profile.js')+'\nconst Supabase = {');
-inject('setAccessToken(token) {', 'setAccessToken(token) { clearBlid();');
+inject('const Supabase = {', read('bindings.js')+'\n'+read('profile.js')+'\nconst Supabase = {');
+inject('setAccessToken(token) {', 'setAccessToken(token) { clearBlid(); resetBindings.forEach(reset=>reset());');
 inject('this.accessToken = data.access_token;', 'this.setAccessToken(data.access_token);');
 // Keep profile reads free of the legacy display-name auto-publish step.
 const start = html.indexOf('    // Display name is self-declared', html.indexOf('async syncMyProfile()'));

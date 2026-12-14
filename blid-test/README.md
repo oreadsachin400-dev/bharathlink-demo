@@ -44,3 +44,5 @@ The checks compare the V2 response with each expected mapping and exercise the e
 Run `python3 blid-test/guided_test.py` for the offline two-account browser test. This intercepts the network, substitutes synthetic fixture fingerprints and accelerates the expiry wait. It cannot establish live JWT results.
 
 [Physical Android acceptance and TEST handoff](../docs/BLID-TEST-handoff-2026-12-14.md)
+
+[Synthetic mobile binding and recovery](../docs/BLID-mobile-TEST.md)

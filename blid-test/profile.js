@@ -1,11 +1,15 @@
 // Included in the existing app closure only in the isolated TEST build.
 let clearBlid = () => {};
+const resetBindings = new Set();
 function blidPanel() {
+  const bindings = bindingPanel();
+  resetBindings.add(bindings.reset);
+  Lifecycle.add(()=>resetBindings.delete(bindings.reset));
   const status = h('p', {role:'status', style:'overflow-wrap:anywhere'},
     'Sign in with a TEST account to check your mapping.');
   const check = Button('Check my TEST BLID', {variant:'secondary', onClick:load});
   const panel = Section('BLID · Synthetic TEST only', status, check,
-    h('p', {class:'hint'}, 'No legal identity verification. OTP proves number control only. A new phone owner never inherits a BLID.'));
+    h('p', {class:'hint'}, 'No legal identity verification. OTP proves number control only. A new phone owner never inherits a BLID.'),bindings.box);
   let generation = 0, timer;
   function clear() {
     generation++;
@@ -55,3 +59,5 @@ function blidPanel() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearBlid(); });
 window.addEventListener('pagehide', () => clearBlid());
 window.addEventListener('hashchange', () => clearBlid());
+
+window.addEventListener('pagehide',()=>resetBindings.forEach(reset=>reset()));
