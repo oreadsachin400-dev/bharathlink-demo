@@ -16,6 +16,8 @@ html = html.replaceAll(original,ref)
   .replaceAll('bharathlink.phase1a.v2.state','blid.test.v2.state');
 inject("async health() {\n    const res = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/`",
   "async health() {\n    const res = await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/health`");
+inject("document.addEventListener('DOMContentLoaded', () => App.init());",
+  read('guided.js')+"\ndocument.addEventListener('DOMContentLoaded', () => location.pathname === '/check' ? guidedBlid() : location.hash === '#/blid-check' ? guidedBlid() : App.init());");
 inject('const Supabase = {', read('profile.js')+'\nconst Supabase = {');
 inject('setAccessToken(token) {', 'setAccessToken(token) { clearBlid();');
 inject('this.accessToken = data.access_token;', 'this.setAccessToken(data.access_token);');

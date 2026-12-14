@@ -9,7 +9,7 @@ if b'fsdusofbpwdrdvgexxyw.supabase.co' not in page or b'blid_test_profile_v2' no
 
 class Page(BaseHTTPRequestHandler):
     def do_HEAD(self):
-        if self.path not in ('/', '/index.html'):
+        if self.path not in ('/', '/index.html', '/check'):
             self.send_error(404)
             return False
         self.send_response(200)

@@ -34,3 +34,11 @@ Create two dedicated confirmed synthetic users in the TEST Auth dashboard using 
 4. Choose Phase 1B test login. Sign in with a pre-authorized TEST email account. Tap Check my TEST BLID. An unlinked session must show no mapping. A linked fixture must show only its expected synthetic UUID, never a verified badge.
 5. Background Chrome and return. Verify the UUID cleared. Recheck, sign out, require server confirmation, then try a different fixture. Never accept the previous account's UUID. Test the old JWT with the live script.
 6. Close the session, stop the server, run `adb reverse --remove tcp:8123` and disable USB debugging.
+
+## Guided mobile verification for the mapped synthetic pair
+
+On the private preview open `/check` in Android Chrome. This route does not load a saved app session. Use the dedicated email and password for A, then B in the same tab. Do not send credentials or tokens through chat. Keep Chrome visible during the checks. The page uses the TEST Auth password endpoint and holds the returned access tokens in memory only. Its expected account and mapping fingerprints are specific to this TEST pair. They are test assertions, never authorization inputs.
+
+The checks compare the V2 response with each expected mapping and exercise the existing profile panel. They reject explicit foreign account selectors in both directions, sign out the current A session only, replay A before expiry, verify B again, then sign out B. The original B token is retried after its natural expiration plus 65 seconds. Only an explicit expiration error counts as a pass. This tests JWT expiration separately from the database not_after assertion in the installed SQL fixture. Closing the tab ends the runner. If interrupted before sign-out, the server sessions may still exist. The runner has no remote telemetry. Share only the result labels.
+
+Run `python3 blid-test/guided_test.py` for the offline two-account browser test. This intercepts the network, substitutes synthetic fixture fingerprints and accelerates the expiry wait. It cannot establish live JWT results.
