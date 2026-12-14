@@ -2,7 +2,7 @@
 begin;
 -- Apply only to fsdusofbpwdrdvgexxyw after the private gateway fixtures.
 -- No schema USAGE, table access or v1 grants for clients.
-create function public.blid_test_profile_v2()
+create function blid_core_v1_test.read_my_profile_v2()
 returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 declare
@@ -44,14 +44,27 @@ exception when invalid_text_representation or numeric_value_out_of_range then
   return unavailable;
 end;
 $$;
+revoke all on function blid_core_v1_test.read_my_profile_v2() from public,anon,authenticated,service_role;
+-- SQL-standard body binds the helper at creation. No client USAGE on private schema.
+grant execute on function blid_core_v1_test.read_my_profile_v2() to authenticated;
+create role blid_v2_api_owner nologin noinherit;
+grant blid_v2_api_owner to postgres;
+grant create on schema public to blid_v2_api_owner;
+create function public.blid_test_profile_v2()
+returns jsonb language sql stable security invoker set search_path = ''
+return blid_core_v1_test.read_my_profile_v2();
 revoke all on function public.blid_test_profile_v2() from public,anon,authenticated,service_role;
 grant execute on function public.blid_test_profile_v2() to authenticated;
+alter function public.blid_test_profile_v2() owner to blid_v2_api_owner;
+revoke create on schema public from blid_v2_api_owner;
+revoke blid_v2_api_owner from postgres;
 notify pgrst, 'reload schema';
 
 do $$
 declare
   a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
   sa uuid:=gen_random_uuid(); sb uuid:=gen_random_uuid();
+  expired uuid:=gen_random_uuid(); revoked uuid:=gen_random_uuid();
   v uuid:=gen_random_uuid(); claims jsonb; patch jsonb;
 begin
   if has_function_privilege('anon','public.blid_test_profile_v2()','execute')
@@ -61,9 +74,11 @@ begin
     or has_schema_privilege('anon','blid_core_v1_test','usage')
     then raise exception 'ACL leak'; end if;
   insert into auth.users(id,is_anonymous) values(a,false),(b,false);
-  insert into auth.sessions(id,user_id) values(sa,a),(sb,b);
+  insert into auth.sessions(id,user_id,not_after) values(sa,a,null),(sb,b,null),
+    (expired,a,now()-interval '1 minute'),(revoked,a,null);
   insert into auth.refresh_tokens(session_id,user_id,token,revoked)
-    values(sa,a::text,gen_random_uuid()::text,false),(sb,b::text,gen_random_uuid()::text,false);
+    values(sa,a::text,gen_random_uuid()::text,false),(sb,b::text,gen_random_uuid()::text,false),
+    (expired,a::text,gen_random_uuid()::text,false),(revoked,a::text,gen_random_uuid()::text,true);
   insert into blid_core_v1_test.identities(blid,synthetic_subject) values(v,gen_random_uuid());
   insert into blid_core_v1_test.account_links(account_id,blid) values(a,v);
   claims:=jsonb_build_object('role','authenticated','aud','authenticated','sub',a,
@@ -74,11 +89,10 @@ begin
   if public.blid_test_profile_v2() is distinct from jsonb_build_object(
     'environment','TEST','status','SYNTHETIC_TEST_ONLY','identity_verified',false,'blid',v)
     then raise exception 'own mapping failed'; end if;
-  begin
-    update blid_core_v1_test.account_links set account_id=b where account_id=a;
-    raise exception 'write permitted';
-  exception when insufficient_privilege then null; end;
+  if has_schema_privilege(current_user,'blid_core_v1_test','usage') then raise exception 'direct access'; end if;
   for patch in select value from jsonb_array_elements(jsonb_build_array(
+    jsonb_build_object('session_id',expired),jsonb_build_object('session_id',revoked),
+    jsonb_build_object('session_id',gen_random_uuid()),
     jsonb_build_object('sub',b),jsonb_build_object('session_id',sb),
     jsonb_build_object('sub',b,'session_id',sb),
     '{"role":"anon"}'::jsonb,'{"is_anonymous":true}'::jsonb,
@@ -91,14 +105,6 @@ begin
       then raise exception 'invalid claims accepted'; end if;
   end loop;
   reset role;
-  perform set_config('request.jwt.claims',claims::text,true);
-  update auth.sessions set not_after=now()-interval '1 minute' where id=sa;
-  if public.blid_test_profile_v2()->>'blid' is not null then raise exception 'expired'; end if;
-  update auth.sessions set not_after=null where id=sa;
-  update auth.refresh_tokens set revoked=true where session_id=sa;
-  if public.blid_test_profile_v2()->>'blid' is not null then raise exception 'revoked'; end if;
-  delete from auth.sessions where id=sa;
-  if public.blid_test_profile_v2()->>'blid' is not null then raise exception 'deleted'; end if;
 end $$;
 select 'PASS' as blid_security;
 rollback;

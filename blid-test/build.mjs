@@ -14,6 +14,8 @@ html = html.replaceAll(original,ref)
   .replace(/SUPABASE_PUBLISHABLE_KEY: '[^']+'/, "SUPABASE_PUBLISHABLE_KEY: '"+key+"'")
   .replaceAll('bharathlink.phase1b.test_', 'blid.test.v2.')
   .replaceAll('bharathlink.phase1a.v2.state','blid.test.v2.state');
+inject("async health() {\n    const res = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/`",
+  "async health() {\n    const res = await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/health`");
 inject('const Supabase = {', read('profile.js')+'\nconst Supabase = {');
 inject('setAccessToken(token) {', 'setAccessToken(token) { clearBlid();');
 inject('this.accessToken = data.access_token;', 'this.setAccessToken(data.access_token);');
@@ -37,6 +39,11 @@ inject(`          Supabase.clearTestSession();
           } catch {
             if (!Supabase.accessToken) status.replaceChildren(Notice('warn', 'Cleared locally. Server sign-out could not be confirmed.'));
           }`);
+// Scope the existing profile read to the current signed-in subject as well as RLS.
+inject("    const rows = await this.request('/rest/v1/profiles?select=",
+  "    const subject = this.authSubject(); if (!subject) throw Error('Missing TEST subject');\n    const rows = await this.request('/rest/v1/profiles?user_id=eq.'+encodeURIComponent(subject)+'&select=");
+inject("    return Array.isArray(rows) ? (rows[0] || null) : null;\n  },\n  async myIdentityIds()",
+  "    return Array.isArray(rows) && rows[0]?.user_id === subject && subject === this.authSubject() ? rows[0] : null;\n  },\n  async myIdentityIds()");
 inject('        profileBox,','        profileBox, blidPanel(),');
 inject("      Section('Permanent Identity IDs',", "      blidPanel(),\n      Section('Permanent Identity IDs',");
 inject("    Lifecycle.run();\n    const path = Router.current()", "    clearBlid(); Lifecycle.run();\n    const path = Router.current()");

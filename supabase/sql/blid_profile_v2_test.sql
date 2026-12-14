@@ -1,6 +1,6 @@
 -- Apply only to fsdusofbpwdrdvgexxyw after the private gateway fixtures.
 -- No schema USAGE, table access or v1 grants for clients.
-create function public.blid_test_profile_v2()
+create function blid_core_v1_test.read_my_profile_v2()
 returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 declare
@@ -42,6 +42,18 @@ exception when invalid_text_representation or numeric_value_out_of_range then
   return unavailable;
 end;
 $$;
+revoke all on function blid_core_v1_test.read_my_profile_v2() from public,anon,authenticated,service_role;
+-- SQL-standard body binds the helper at creation. No client USAGE on private schema.
+grant execute on function blid_core_v1_test.read_my_profile_v2() to authenticated;
+create role blid_v2_api_owner nologin noinherit;
+grant blid_v2_api_owner to postgres;
+grant create on schema public to blid_v2_api_owner;
+create function public.blid_test_profile_v2()
+returns jsonb language sql stable security invoker set search_path = ''
+return blid_core_v1_test.read_my_profile_v2();
 revoke all on function public.blid_test_profile_v2() from public,anon,authenticated,service_role;
 grant execute on function public.blid_test_profile_v2() to authenticated;
+alter function public.blid_test_profile_v2() owner to blid_v2_api_owner;
+revoke create on schema public from blid_v2_api_owner;
+revoke blid_v2_api_owner from postgres;
 notify pgrst, 'reload schema';
