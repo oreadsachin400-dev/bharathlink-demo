@@ -62,3 +62,7 @@ const mobile = read('phase1b.html').replace('__TEST_PUBLISHABLE__',key);
 assert.deepEqual([...new Set(mobile.match(/[a-z]{20}\.supabase\.co/g))],[ref+'.supabase.co']);
 new Script(mobile.match(/<script>([\s\S]*?)<\/script>/)[1]);
 writeFileSync(new URL('phase1b.html',dir),mobile);
+const devices = read('phase1c.html').replace('__TEST_PUBLISHABLE__',key);
+assert.deepEqual([...new Set(devices.match(/[a-z]{20}\.supabase\.co/g))],[ref+'.supabase.co']);
+new Script(devices.match(/<script>([\s\S]*?)<\/script>/)[1]);
+writeFileSync(new URL('phase1c.html',dir),devices);

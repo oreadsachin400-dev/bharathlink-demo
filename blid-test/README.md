@@ -62,3 +62,5 @@ Each phase is atomic. A links two numbers, checks replay and last-binding protec
 On 14 December 2026 at 08:18:44 UTC the second password sign-in returned HTTP 400 `invalid_credentials`. The first login and checkpoint read returned 200, and local-scope sign-out returned 204. The second account never reached the checkpoint RPC. Phase 0 remained intact. The error cannot identify which credential was incorrect.
 
 The updated screen rejects reuse of A’s email before submitting B. For an invalid credential response, it clears the password and allows manual correction in the same tab. A stays in memory during the original three-minute window, which retries cannot extend. Keep Chrome visible. Use **Sign out A and stop** to exit early. If the window ends, sign in as A again. This UI timeout does not change JWT lifetime or the recovery hold. No credentials should be shared in chat.
+
+[Phase 1C device trust, operator procedure and Android instructions](../docs/BLID-device-TEST.md)

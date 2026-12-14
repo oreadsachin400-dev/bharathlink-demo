@@ -8,13 +8,14 @@ if b'fsdusofbpwdrdvgexxyw.supabase.co' not in page or b'blid_test_profile_v2' no
 
 
 mobile = Path(__file__).with_name('dist').joinpath('phase1b.html').read_bytes()
+devices = Path(__file__).with_name('dist').joinpath('phase1c.html').read_bytes()
 
 class Page(BaseHTTPRequestHandler):
     def do_HEAD(self):
-        if self.path not in ('/', '/index.html', '/check', '/phase1b'):
+        if self.path not in ('/', '/index.html', '/check', '/phase1b', '/phase1c'):
             self.send_error(404)
             return False
-        self.content = mobile if self.path == '/phase1b' else page
+        self.content = devices if self.path == '/phase1c' else mobile if self.path == '/phase1b' else page
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')

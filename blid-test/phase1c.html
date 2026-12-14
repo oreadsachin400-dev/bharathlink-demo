@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';connect-src https://fsdusofbpwdrdvgexxyw.supabase.co;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Phase 1C · Device security</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef4f8;color:#122b40;font:16px/1.5 system-ui,sans-serif}
+main{max-width:36rem;margin:auto;padding:20px 16px 50px}header{font-size:.8rem;font-weight:800;letter-spacing:.1em;color:#085751}
+h1{font-size:1.65rem;line-height:1.2;margin:8px 0}h2{font-size:1.13rem;margin:0 0 8px}p{margin:7px 0 14px}
+section,form,details{background:white;border:1px solid #c3d0db;border-radius:15px;padding:16px;margin:15px 0}
+button,input{font:inherit;border-radius:9px;display:block;width:100%;padding:11px;margin:7px 0}
+input{color:#102338;background:white;border:2px solid #52677d;font-size:16px}
+button{background:#07524e;color:white;border:2px solid #07524e;font-weight:700;min-height:48px}
+button.alt{background:white;color:#143b56;border-color:#36607a}
+button.red{background:#8b2030;border-color:#8b2030}button:disabled{background:#4b5e72;color:white}
+button:focus-visible,input:focus-visible{outline:3px solid #995000;outline-offset:3px}
+code{display:block;overflow-wrap:anywhere;background:#edf3fa;padding:9px;font-size:.95rem}
+summary,label{font-weight:650}li{margin-bottom:10px}ul,ol{padding-left:20px}
+#state,li[data-kind]{border-radius:8px;padding:10px;background:#deecff;color:#113854;font-weight:650}
+li[data-kind=PASS]{background:#d2f5e7;color:#074332}li[data-kind=FAIL]{background:#ffe2e6;color:#801c26}
+li[data-kind=WAITING]{background:#fff0c3;color:#603300}#events{list-style:none;padding:0}
+article{padding-top:10px;margin-top:10px;border-top:1px solid #ccd9e2}
+small{color:#284b65} [hidden]{display:none!important}
+</style>
+<main>
+<header>BHARATHLINK · SYNTHETIC TEST B</header>
+<h1>Device security · Phase 1C</h1>
+<p>Use two separate Android devices with the same TEST B account. Each browser profile has its own key. Leave TEST A and mobile recovery alone.</p>
+<details open><summary>Guided acceptance</summary>
+<ol><li>On your first device sign in, then request trust. The operator must independently approve the public request ID within five minutes. Keep this tab signed in.</li>
+<li>Refresh on the first device. Confirm it is active. On your second device sign in as B and request trust.</li>
+<li>On the first device enter the second device’s full public ID and approve. Refresh on both. Compare the two active entries.</li>
+<li>Revoke the second device from the first. On the second tap “Check revoked access”. Sign out on both.</li></ol>
+<small>Do not clear site data or use private browsing. Never share a password, JWT, key or browser storage. This is a browser-key test, not hardware attestation.</small></details>
+<div id="state" role="status">Sign in on this device</div>
+<form id="login" autocomplete="off">
+<label>TEST B email<input type="email" id="mail" autocomplete="off" autocapitalize="none" required></label>
+<label>Password<input type="password" id="password" autocomplete="off" required></label>
+<button>Sign in as TEST B</button>
+</form>
+<div id="manage" hidden>
+<section><h2>This browser</h2>
+<small>Public request ID</small><code id="local">No key yet</code>
+<button id="request">Request device trust</button>
+<button id="refresh" class="alt">Refresh trusted devices</button>
+<button id="check" class="alt">Check revoked access</button>
+</section>
+<section id="trusted" hidden><h2>Manage devices</h2>
+<label>Second device’s public request ID<input id="target" autocomplete="off" spellcheck="false" maxlength="36"></label>
+<button id="approve">Approve second device</button>
+<div id="inventory"></div></section>
+<button id="logout" class="alt">Sign out this session</button>
+</div>
+<h2>Checks on this browser</h2>
+<ul id="events" aria-live="polite"></ul>
+</main>
+<script>
+'use strict';
+const base='https://fsdusofbpwdrdvgexxyw.supabase.co';
+const pub='__TEST_PUBLISHABLE__';
+const expected='ac06b922b7c6f07b2dc24e1d13bd7d0523dbf1b2336ef94522286b0178efa4fd';
+const $=id=>document.getElementById(id), enc=new TextEncoder();
+let jwt, claims, local, blid, busy=false, db;
+const hex=bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+const uuid=s=>typeof s==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s);
+function note(kind,message){
+  $('state').textContent=kind+' · '+message;
+  const li=document.createElement('li');
+  li.dataset.kind=kind;li.textContent=$('state').textContent;
+  $('events').prepend(li);
+}
+function ensure(ok,reason){if(!ok)throw new Error(reason);}
+async function post(path,body,token=jwt){
+  const headers={apikey:pub,'Content-Type':'application/json'};
+  if(token) headers.Authorization='Bearer '+token;
+  const res=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(body),
+    credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+  ensure(res.ok,path.startsWith('/auth/v1/token')?'Sign-in failed. Check TEST B details.':'Request failed. Verify your session and connection.');
+  return res.status===204?null:res.json();
+}
+async function profile(){
+  const p=await post('/rest/v1/rpc/blid_test_profile_v2',{});
+  ensure(p?.status==='SYNTHETIC_TEST_ONLY'&&p.environment==='TEST'&&p.identity_verified===false&&
+    hex(await crypto.subtle.digest('SHA-256',enc.encode(claims.sub+'|'+p.blid)))===expected,
+    'A live TEST B session and the original synthetic mapping are required.');
+  return p.blid;
+}
+function openDB(){
+  return new Promise((resolve,reject)=>{
+    const r=indexedDB.open('bharathlink-device-test-v1',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('keys');
+    r.onsuccess=()=>resolve(r.result);
+    r.onerror=()=>reject(Error('Device storage unavailable.'));
+  });
+}
+function storage(value){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('keys',value?'readwrite':'readonly'),table=tx.objectStore('keys');
+    const q=value?table.add(value,expected):table.get(expected);
+    tx.oncomplete=()=>resolve(q.result);
+    tx.onabort=()=>reject(Error('Key storage failed. Close other tabs and sign in again.'));
+  });
+}
+const rpc=(cmd,op=null,target=null,nonce=null,mac=null)=>post('/rest/v1/rpc/blid_test_devices_v1',{
+  p_cmd:cmd,p_actor:local?.id??null,p_op:op,p_target:target,p_nonce:nonce,p_mac:mac
+});
+async function prove(op,target=null){
+  ensure(local && !local.key.extractable,'Request trust on this browser first.');
+  const c=await rpc('CHALLENGE',op,target);
+  if(c.status==='DENIED') return c;
+  const message=['BLID1C','fsdusofbpwdrdvgexxyw',blid,claims.sub,claims.session_id,local.id,op,target||'-',c.nonce].join('|');
+  ensure(c.status==='CHALLENGE'&&uuid(c.nonce)&&c.message===message,'Challenge context mismatch.');
+  const mac=hex(await crypto.subtle.sign('HMAC',local.key,enc.encode(message)));
+  return rpc('PROVE',op,target,c.nonce,mac);
+}
+async function enroll(){
+  if(!local){
+    const data=await rpc('ENROLL');
+    ensure(data.status==='CANDIDATE'&&uuid(data.id)&&/^[a-f0-9]{64}$/.test(data.material),'Enrollment blocked. No trust granted.');
+    const bytes=Uint8Array.from(data.material.match(/../g),s=>parseInt(s,16));
+    data.material=null;
+    const key=await crypto.subtle.importKey('raw',bytes,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    bytes.fill(0);
+    await storage({id:data.id,key});
+    local=await storage();
+    $('local').textContent=local.id;
+  }
+  ensure((await prove('LIST')).status==='DENIED','This device may already be active. Refresh the list.');
+  const r=await prove('REQUEST');
+  ensure(r.status==='PENDING','Request denied. Revoked keys cannot re-register.');
+  note('PASS','Unapproved device denied access. Key possession verified.');
+  note('WAITING',r.first?'First device needs operator approval. Share only the public request ID.':'Compare the public ID on your trusted device and approve within five minutes.');
+}
+function clearList(){
+  $('inventory').replaceChildren();$('trusted').hidden=true;$('target').value='';
+}
+async function refresh(){
+  clearList();
+  const r=await prove('LIST');
+  ensure(r.status==='ACTIVE'&&Array.isArray(r.devices)&&r.devices.some(d=>d.id===local.id&&!d.revoked),'No active access. Check approval or revocation.');
+  ensure(await profile()===blid,'Permanent BLID mismatch.');
+  $('trusted').hidden=false;
+  for(const d of r.devices){
+    const row=document.createElement('article'),id=document.createElement('code');
+    id.textContent=d.id;
+    row.append(d.revoked?'Revoked':d.id===local.id?'Active · this device':'Active',id);
+    if(!d.revoked&&d.id!==local.id){
+      const button=document.createElement('button');button.className='red';button.textContent='Revoke this device';
+      button.onclick=()=>run(()=>manage('REVOKE',d.id));row.append(button);
+    }
+    $('inventory').append(row);
+  }
+  note('PASS','Trusted access. Active devices · '+r.devices.filter(d=>!d.revoked).length+'. BLID unchanged.');
+  return r.devices;
+}
+async function manage(op,id){
+  ensure(uuid(id)&&id!==local.id,'Enter the other browser’s complete public ID.');
+  if(!confirm((op==='LINK'?'Approve only if the second browser displays this exact ID':'Revoke this device’s Phase 1C access')+'?\n'+id))return;
+  const r=await prove(op,id);
+  ensure(r.status===(op==='LINK'?'DEVICE_REGISTERED':'DEVICE_REVOKED'),'Decision denied. Check the ID, separate live session and five-minute approval window.');
+  const devices=await refresh();
+  ensure(devices.some(d=>d.id===id&&Boolean(d.revoked)===(op==='REVOKE')),'Device list did not confirm the change.');
+  note('PASS',op==='LINK'?'Additional device approved.':'Revocation recorded. Verify denial on the second device.');
+}
+async function checkRevoked(){
+  clearList();
+  ensure(await profile()===blid,'Session no longer live.');
+  ensure((await prove('LIST')).status==='DENIED'&&(await prove('REQUEST')).status==='DENIED',
+    'Revocation not confirmed. Check the trusted device list.');
+  ensure(await profile()===blid,'Session expired during check.');
+  note('PASS','Access and re-enrollment denied while signed in. Confirm the revoked ID on the first device.');
+}
+async function logout(){
+  const token=jwt;
+  jwt=claims=local=blid=null;
+  clearList(); $('local').textContent='No key yet';$('manage').hidden=true;$('login').hidden=false;
+  if(db){db.close();db=null;}
+  if(token) await post('/auth/v1/logout?scope=local',{},token);
+}
+async function login(){
+  const res=post('/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('password').value});
+  $('login').reset();
+  const data=await res;
+  jwt=data.access_token;
+  try{
+    claims=JSON.parse(atob(jwt.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    ensure(claims.iss===base+'/auth/v1'&&uuid(claims.session_id),'Invalid TEST session.');
+    blid=await profile();
+    db=await openDB();local=await storage();
+    $('local').textContent=local?.id||'No key yet';
+    $('login').hidden=true;$('manage').hidden=false;
+    note('PASS','TEST B confirmed. '+(local?'Refresh or renew your request.':'Request trust to begin.'));
+  }catch(e){await logout();throw e;}
+}
+async function run(fn){
+  if(busy)return;
+  busy=true;
+  document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{await fn();}
+  catch(e){note('FAIL',e.constructor===Error?e.message:'Could not confirm. Check connectivity and refresh before retrying.');}
+  finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}
+}
+$('login').onsubmit=e=>{e.preventDefault();run(login);};
+$('request').onclick=()=>run(enroll);
+$('refresh').onclick=()=>run(refresh);
+$('approve').onclick=()=>run(()=>manage('LINK',$('target').value.trim().toLowerCase()));
+$('check').onclick=()=>run(checkRevoked);
+$('logout').onclick=()=>run(async()=>{await logout();note('PASS','Signed out. Local device key retained.');});
+document.addEventListener('visibilitychange',()=>{if(document.hidden) clearList();});
+</script>
+</html>
