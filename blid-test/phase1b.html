@@ -28,10 +28,11 @@ small{display:block;font-size:.91rem;color:#334f60}
 <h2 id="title">Sign in as TEST A</h2>
 <p id="hint">Use the dedicated TEST account. Then sign in as B to run the checks. No phone number or OTP is needed.</p>
 <form autocomplete="off">
-<label>TEST email<input type="email" id="mail" required autocomplete="off" autocapitalize="none"></label>
-<label>Password<input type="password" id="pw" required autocomplete="off"></label>
+<label><span id="emailLabel">TEST A email</span><input type="email" id="mail" required autocomplete="off" autocapitalize="none"></label>
+<label><span id="passwordLabel">TEST A password</span><input type="password" id="pw" required autocomplete="off"></label>
 <button id="submit">Continue as A</button>
 </form>
+<button id="cancel" hidden>Sign out A and stop</button>
 <button id="retry" hidden>Sign in again</button>
 </section>
 <ol id="list" aria-label="Mobile acceptance results"></ol>
@@ -54,6 +55,19 @@ const checks=[
 ];
 const sessions={};
 let account='A', phase=0, busy=false, saved;
+let firstEmail='', retryUntil=0, timer;
+function waitingForB(){
+  return account==='B' && sessions.A && Date.now()<retryUntil;
+}
+async function stopWaiting(){
+  if(busy || !sessions.A) return;
+  busy=true;
+  form.reset();
+  finish('WAITING','Sign-in stopped. Sign in again to resume the saved run.');
+  await closeSessions();
+  busy=false;
+}
+$('cancel').onclick=stopWaiting;
 function render(state='NEXT'){
   $('list').replaceChildren(...checks.map(([end,label])=>{
     const row=document.createElement('li'),tag=document.createElement('b');
@@ -71,17 +85,29 @@ async function post(path,payload,jwt){
   if(jwt) headers.Authorization='Bearer '+jwt;
   const res=await fetch(base+path,{method:'POST',headers,credentials:'omit',redirect:'error',
     cache:'no-store',signal:AbortSignal.timeout(18000),body:JSON.stringify(payload)});
-  if(!res.ok) throw Error('Request failed');
+  if(!res.ok){
+    const body=await res.json().catch(()=>null);
+    const err=new Error('Request failed');
+    err.http=res.status;
+    err.credentials=res.status===400 && (body?.error_code==='invalid_credentials' ||
+      body?.error==='invalid_grant' && body?.error_description==='Invalid login credentials');
+    throw err;
+  }
   return res.status===204?null:res.json();
 }
 async function step(who,index){
   const d=await post('/rest/v1/rpc/blid_test_android_phase1b',{p_phase:index},sessions[who]);
+  if(index===-1 && d?.status==='SYNTHETIC_TEST_ONLY' && d.account!==who)
+    throw Error('wrong-account');
   if(d?.environment!=='TEST'||d.status!=='SYNTHETIC_TEST_ONLY'||d.account!==who||
     !Number.isInteger(d.phase)||d.phase<0||d.phase>7||(index!==-1&&d.phase!==index+1))
     throw Error('Incorrect account or blocked step');
   return d;
 }
 async function closeSessions(){
+  clearTimeout(timer);
+  firstEmail='';
+  $('cancel').hidden=true;
   const values=Object.values(sessions);
   for(const who of Object.keys(sessions)) delete sessions[who];
   const results=await Promise.allSettled(values.map(jwt=>post('/auth/v1/logout?scope=local',{},jwt)));
@@ -121,36 +147,74 @@ form.onsubmit=async event=>{
   if(busy) return;
   busy=true;
   $('submit').disabled=true;
-  let keep=false, running=false;
+  let keep=false, running=false, authenticating=true;
+  $('cancel').disabled=true;
   try{
     show('NEXT','Signing in to TEST…');
-    const response=post('/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('pw').value});
-    form.reset();
+    const email=$('mail').value.trim();
+    if(account==='B' && !waitingForB()) throw Error('timeout');
+    if(account==='B' && email.toLowerCase()===firstEmail) throw Error('duplicate');
+    const response=post('/auth/v1/token?grant_type=password',{email,password:$('pw').value});
+    $('pw').value='';
     const {access_token}=await response;
     if(!access_token) throw Error();
+    authenticating=false;
     sessions[account]=access_token;
+    if(account==='B' && !waitingForB()) throw Error('timeout');
+    clearTimeout(timer);
+    form.reset();
     saved=await step(account,-1);
     phase=saved.phase;
     render();
     if(account==='A' && phase<6){
       account='B';
+      firstEmail=email.toLowerCase();
+      retryUntil=Date.now()+180000;
+      $('cancel').hidden=false;
+      $('emailLabel').textContent='TEST B email';
+      $('passwordLabel').textContent='TEST B password';
       $('title').textContent='Sign in as TEST B';
-      $('hint').textContent='This starts or resumes the approved synthetic operations for A and B. Keep this tab open until results appear.';
+      $('hint').textContent='Use B’s own email and password within 3 minutes. Check that autofill has not selected A again.';
       $('submit').textContent='Sign in as B and run checks';
       show('NEXT','A confirmed. Use the second dedicated account.');
       $('mail').focus();
       keep=true;
       return;
     }
+    $('cancel').hidden=true;
     running=true;
     form.hidden=true;
     await advance();
-  }catch{
-    if(running) render('STOPPED');
-    finish('FAIL',running?'FAIL · '+(phase===6?'Recovery incomplete. Check the recovery window and connection.':'Step could not be confirmed. Sign in again to check saved progress.'):
-      'FAIL · Could not confirm TEST '+account+'. Check the account, connection and run status.');
+  }catch(error){
+    $('pw').value='';
+    if(running){
+      render('STOPPED');
+      finish('FAIL',phase===6?'FAIL · Recovery incomplete. Check the recovery window and connection.':
+        'FAIL · Step could not be confirmed. Sign in again to check saved progress.');
+    }else if(error.message==='timeout'){
+      finish('WAITING','The three-minute sign-in window ended. Sign in as A again.');
+    }else if(authenticating && (error.credentials || error.message==='duplicate') &&
+             (account==='A' || waitingForB())){
+      keep=true;
+      show('FAIL',error.message==='duplicate'?'That is A’s email. Enter TEST B’s email instead.':
+        'TEST '+account+' sign-in rejected (invalid_credentials). Check the email and password. No test step ran.');
+      $('submit').textContent='Retry TEST '+account;
+      $('mail').focus();
+    }else{
+      const reason=error.http===429?'Too many requests. Wait before trying again.':
+        error.message==='wrong-account'?'Signed in with the wrong TEST account.':
+        error.http?'Request returned HTTP '+error.http+'.':
+        authenticating?'Sign-in request could not finish. Check your connection.':
+        'The saved run could not be confirmed. Check the account or connection.';
+      finish('FAIL','FAIL · TEST '+account+' · '+reason);
+    }
   }finally{
     if(!keep) await closeSessions();
+    else if(account==='B'){
+      clearTimeout(timer);
+      timer=setTimeout(stopWaiting,Math.max(0,retryUntil-Date.now()));
+    }
+    $('cancel').disabled=false;
     busy=false;
     $('submit').disabled=false;
   }

@@ -22,6 +22,9 @@ def intercept(route):
     code = 200
     if path == '/auth/v1/token?grant_type=password':
         who = r.post_data_json['email'][0]
+        if r.post_data_json['password']=='incorrect':
+            return route.fulfill(status=400,json={'error_code':'invalid_credentials','msg':'redacted-detail'},
+                                 headers={'Access-Control-Allow-Origin':'*'})
         access.append(who)
         data = {'access_token': 'mock-'+who}
     else:
@@ -60,6 +63,18 @@ with sync_playwright() as pw:
     p.reload()
     login('A')
     expect(p.locator('#title')).to_contain_text('TEST B')
+    before=list(calls)
+    login('A')
+    expect(p.locator('#summary')).to_contain_text('A’s email')
+    p.fill('#mail','B@example.invalid')
+    p.fill('#pw','incorrect')
+    p.click('#submit')
+    expect(p.locator('#summary')).to_contain_text('invalid_credentials')
+    expect(p.locator('#pw')).to_have_value('')
+    expect(p.locator('#submit')).to_have_text('Retry TEST B')
+    assert calls==before and access.count('A')==1 and 'A' not in logout
+    assert 'redacted-detail' not in p.locator('body').inner_text()
+    print('PASS duplicate A prevented, B HTTP 400 handled, A retained, password cleared, no step sent')
     login('B')
     expect(p.locator('#summary')).to_contain_text('Return after')
     expect(p.locator('li b[data-state=PASS]')).to_have_count(12)
@@ -73,4 +88,15 @@ with sync_playwright() as pw:
     p.wait_for_timeout(200)
     assert sorted(access)==sorted(logout)
     print('PASS mocked wrong account, actor order, 12 results, wait, resume, logout and mobile width')
+    phase=0  # Mock only. Exercise explicit cancellation and sign-in timeout.
+    for timeout in [False,True]:
+        if timeout:
+            p.add_init_script("const wait=window.setTimeout;window.setTimeout=(fn,n,...args)=>wait(fn,n>170000?200:n,...args)")
+        p.reload()
+        login('A')
+        if not timeout: p.click('#cancel')
+        expect(p.locator('#summary')).to_contain_text('Sign-in stopped')
+        p.wait_for_timeout(200)
+        assert sorted(access)==sorted(logout) and phase==0
+    print('PASS explicit stop and timeout sign out A without advancing')
     browser.close()
