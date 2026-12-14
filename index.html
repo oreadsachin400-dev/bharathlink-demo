@@ -5972,8 +5972,30 @@ const Views = {
         h('ul', { class: 'eco__spokes', 'aria-label': 'Services connected to your identity' },
           [['phone', 'Calls'], ['chat', 'Messages'], ['mail', 'Mail'], ['rupee', 'Pay']].map(([ic, l]) => h('li', null, Icon(ic), l)))),
       h('p', { class: 'welcome__lede' }, 'Calling, messaging, mail and payments, all anchored to your mobile number and one trusted identity.'),
-      h('div', { class: 'welcome__actions' }, Button('Get started', { variant: 'marigold', onClick: () => Router.go('/mobile') })),
+      h('div', { class: 'welcome__actions' }, Button('Get started', { variant: 'marigold', onClick: () => Router.go('/mobile') }), CONFIG.SUPABASE_URL === 'https://fsdusofbpwdrdvgexxyw.supabase.co' ? Button('Existing email account — TEST', { variant: 'secondary', onClick: () => Router.go('/existing-test-login') }) : null),
       h('p', { class: 'welcome__note' }, 'Backend-connected prototype. Verification statuses come only from protected server-controlled fields; real provider APIs are not connected yet.'));
+  },
+
+  existingTestLogin() {
+    const email=h('input',{class:'input',type:'email',autocomplete:'username',placeholder:'Existing test email',required:true});
+    const password=h('input',{class:'input',type:'password',autocomplete:'current-password',placeholder:'Password',required:true});
+    const status=h('div',{'aria-live':'polite'});
+    const btn=Button('Sign in',{type:'submit'});
+    const form=h('form',{onSubmit:async e=>{
+      e.preventDefault();
+      if(CONFIG.SUPABASE_URL!=='https://fsdusofbpwdrdvgexxyw.supabase.co')return;
+      btn.disabled=true;
+      try{
+        await Supabase.signInWithPassword(email.value.trim(),password.value);
+        password.value='';
+        const p=await Supabase.syncMyProfile();
+        if(!status.isConnected){Supabase.clearTestSession();return;}
+        status.replaceChildren(Notice('info','Existing TEST account confirmed.'),h('dl',{class:'kv'},KvRow('Messaging ID',p.messaging_id||'—'),KvRow('BharathMail ID',p.bharatmail_address||'—')),h('p',null,'Permanent BLID not issued. Device approval remains on security hold.'),Button('Sign out',{onClick:()=>{Supabase.clearTestSession();status.replaceChildren();form.hidden=false;}}));
+        form.hidden=true;
+      }catch(_){Supabase.clearTestSession();status.replaceChildren(Notice('warn','TEST sign-in or profile confirmation failed.'));}
+      finally{password.value='';btn.disabled=false;}
+    }},email,password,btn);
+    return Screen({title:'Existing email account — TEST',back:'/welcome',children:[Notice('dev','Existing accounts only. No registration or device approval.'),form,status]});
   },
 
   /* ----- Onboarding 2: Mobile number + OTP ----- */
@@ -12302,6 +12324,7 @@ const Views = {
    App.render redirects to the right screen for the account's stage.
    ===================================================================== */
 const ROUTES = [
+  { re: /^\/existing-test-login$/, stage: 'auth', view: () => Views.existingTestLogin() },
   { re: /^\/welcome$/,           stage: 'auth',    view: () => Views.welcome() },
   { re: /^\/mobile$/,            stage: 'auth',    view: () => Views.mobile('signup') },
   { re: /^\/otp$/,               stage: 'auth',    view: () => Views.otp('signup') },
@@ -12377,7 +12400,8 @@ const App = {
     Lifecycle.run();
     const path = Router.current(), stage = this.stage();
     const route = ROUTES.find(r => r.re.test(path));
-    if (!route || route.stage !== stage) return Router.go(this.defaultRoute(), { replace: true });
+    if (!route || (route.stage !== stage && !(path === '/existing-test-login' && CONFIG.SUPABASE_URL === 'https://fsdusofbpwdrdvgexxyw.supabase.co'))) return Router.go(this.defaultRoute(), { replace: true });
+    if(path === '/existing-test-login' && CONFIG.SUPABASE_URL !== 'https://fsdusofbpwdrdvgexxyw.supabase.co') return Router.go(this.defaultRoute(),{replace:true});
     if(stage==='app'&&LockSecurity.appLockEnabled()&&!LockSecurity._appUnlocked){
       this.root.replaceChildren(LockSecurity.appGate());
       document.title='Locked | BharathLink';
