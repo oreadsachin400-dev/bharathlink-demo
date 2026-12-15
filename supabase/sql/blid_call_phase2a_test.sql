@@ -1,4 +1,22 @@
 -- fsdusofbpwdrdvgexxyw only. Apply atomically. No provider or real directory.
+-- Single outer transaction required. Never reuse an existing principal.
+do $preflight$
+begin
+ if current_user <> 'postgres' or session_user <> 'postgres'
+    or current_setting('server_version_num')::int < 170000
+    or coalesce(current_setting('createrole_self_grant',true),'') <> ''
+    or to_regrole('blid_call_runtime') is not null
+    or to_regnamespace('blid_call_test') is not null
+    or exists(select from pg_proc where pronamespace='public'::regnamespace and proname='blid_test_call_v1')
+    or (select count(*) from pg_auth_members where roleid='blid_v2_api_owner'::regrole
+        or member='blid_v2_api_owner'::regrole) <> 1
+    or not exists(select from pg_auth_members where member='postgres'::regrole
+        and roleid='blid_v2_api_owner'::regrole and grantor='supabase_admin'::regrole
+        and admin_option and not inherit_option and not set_option)
+    or has_schema_privilege('blid_v2_api_owner','public','CREATE')
+    then raise exception 'Phase 2A baseline mismatch'; end if;
+end $preflight$;
+create role blid_call_runtime nologin noinherit;
 create schema blid_call_test;
 revoke all on schema blid_call_test from public,anon,authenticated,service_role;
 create table blid_call_test.org(
@@ -45,6 +63,29 @@ do $$ declare n text; begin
  end loop;
 end $$;
 revoke all on all tables in schema blid_call_test from public,anon,authenticated,service_role;
+
+-- Only the fresh gateway owner gets these policies. No key table policy.
+grant usage on schema blid_call_test to blid_call_runtime;
+grant select on blid_call_test.org, blid_call_test.authority to blid_call_runtime;
+grant insert on blid_call_test.log to blid_call_runtime;
+grant select,insert on blid_call_test.nonces, blid_call_test.invites,
+ blid_call_test.calls, blid_call_test.blocks to blid_call_runtime;
+grant update(used) on blid_call_test.nonces to blid_call_runtime;
+grant update(claimed) on blid_call_test.invites to blid_call_runtime;
+grant update(spent,reported) on blid_call_test.calls to blid_call_runtime;
+do $policies$
+declare n text;
+begin
+ foreach n in array array['org','authority','nonces','invites','calls','blocks'] loop
+  execute format('create policy runtime_read on blid_call_test.%I for select to blid_call_runtime using (true)',n);
+ end loop;
+ foreach n in array array['log','nonces','invites','calls','blocks'] loop
+  execute format('create policy runtime_append on blid_call_test.%I for insert to blid_call_runtime with check (true)',n);
+ end loop;
+ foreach n in array array['nonces','invites','calls'] loop
+  execute format('create policy runtime_change on blid_call_test.%I for update to blid_call_runtime using (true) with check (true)',n);
+ end loop;
+end $policies$;
 
 -- Operator-only synthetic review. Never accept arbitrary reviewer flags from clients.
 create function blid_call_test.guard() returns trigger language plpgsql set search_path='' as $$
@@ -102,11 +143,11 @@ create function blid_call_test.live(aid uuid,v uuid) returns boolean language sq
  and p.scope='ADMIN' and o.state='VERIFIED' and p.revoked is null and a.revoked is null
  and least(o.expires,p.expires,a.expires)>clock_timestamp() and greatest(a.issued,p.issued,o.reviewed)<=clock_timestamp())
 $$;
-create function blid_call_test.mac(j jsonb) returns text language sql set search_path='' as $$
+create function blid_call_test.mac(j jsonb) returns text language sql security definer set search_path='' as $$
  select encode(extensions.hmac(convert_to('fsdusofbpwdrdvgexxyw|CALL2A|'||j::text,'UTF8'),k,'sha256'),'hex')
  from blid_call_test.secret
 $$;
-create function blid_call_test.ready(v uuid,s uuid,d uuid,b uuid) returns boolean language sql volatile set search_path='' as $$
+create function blid_call_test.ready(v uuid,s uuid,d uuid,b uuid) returns boolean language sql volatile security definer set search_path='' as $$
  select exists(select from blid_core_v1_test.account_links l where l.blid=v and
  blid_sim_test.act(l.account_id,v,s,d,'USE',b,null)->>'status'='SIMULATED_ACCESS')
 $$;
@@ -169,24 +210,40 @@ begin
  'organisationStatus',o.state,'role',j->>'role','department',o.dept,'branch',o.branch,'authority','CURRENT',
  'declaredPurpose',j->>'purpose','callback',o.phone,'expires',j->'exp');
 end $$;
+-- Fixed private bridges. The runtime never receives a device secret or a grant
+-- on prior schemas. Identity comes only from the current verified session.
+create function blid_call_test.context(d uuid)
+returns table(person uuid,subject uuid,sid uuid)
+language plpgsql volatile security definer set search_path='' as $$
+begin
+ person:=(blid_core_v1_test.read_my_profile_v2()->>'blid')::uuid;
+ subject:=auth.uid(); sid:=(auth.jwt()->>'session_id')::uuid;
+ if person is not null and blid_sim_test.allowed(person,d)
+    and blid_core_v1_test.device_session_live(subject,sid)
+    and (auth.jwt()->>'exp')::numeric>extract(epoch from clock_timestamp())
+    and exists(select from blid_core_v1_test.device_keys k where k.id=d
+        and k.account_id=subject and k.blid=person)
+ then return next; end if;
+end $$;
+create function blid_call_test.device_proof(d uuid,v uuid,msg text,proof text)
+returns boolean language sql volatile security definer set search_path='' as $$
+ select exists(select from blid_core_v1_test.device_keys k where k.id=d and k.blid=v
+  and k.account_id=auth.uid() and proof ~ '^[a-f0-9]{64}$'
+  and sha256(extensions.hmac(convert_to(msg,'UTF8'),k.secret,'sha256'))=sha256(decode(proof,'hex')))
+$$;
 create function blid_call_test.gateway(p_device uuid,p_op text,p_ref uuid,p_code text,p_nonce uuid,p_mac text)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
  no constant jsonb:='{"status":"DENIED","origin":"SYNTHETIC_TEST_ONLY"}';
- u uuid; s uuid; v uuid; key_bytes bytea; h bytea; msg text; challenge uuid; result jsonb;
+ u uuid; s uuid; v uuid; h bytea; msg text; challenge uuid; result jsonb;
 begin
  if p_op is null or p_op not in ('SEARCH','INVITE','ISSUE','OPEN','BLOCK','REPORT')
    or (p_op='SEARCH')<>(p_ref is null) or length(coalesce(p_code,''))>96
    or (p_op in ('SEARCH','ISSUE','OPEN'))<>(p_code is not null)
    or (p_op='OPEN' and p_code !~ '^[a-f0-9]{64}$')
    or (p_nonce is null)<>(p_mac is null) then return no; end if;
- v:=(blid_core_v1_test.read_my_profile_v2()->>'blid')::uuid;
- if v is null or not pg_try_advisory_xact_lock(137921,12026) then return no; end if;
- u:=auth.uid(); s:=(auth.jwt()->>'session_id')::uuid;
- if not blid_sim_test.allowed(v,p_device) or not blid_core_v1_test.device_session_live(u,s)
-    or (auth.jwt()->>'exp')::numeric<=extract(epoch from clock_timestamp()) then return no; end if;
- select secret into key_bytes from blid_core_v1_test.device_keys
-   where id=p_device and account_id=u and blid=v;
+ if not pg_try_advisory_xact_lock(137921,12026) then return no; end if;
+ select c.person,c.subject,c.sid into v,u,s from blid_call_test.context(p_device) c;
  if not found then return no; end if;
  h:=sha256(convert_to(coalesce(p_code,''),'UTF8'));
  if p_nonce is null then
@@ -206,23 +263,59 @@ begin
      coalesce(p_ref::text,'-'),encode(h,'hex'),challenge);
  if p_nonce is null then return jsonb_build_object('status','CHALLENGE','nonce',challenge,
    'message',msg,'origin','SYNTHETIC_TEST_ONLY'); end if;
- if p_mac !~ '^[a-f0-9]{64}$' or sha256(extensions.hmac(convert_to(msg,'UTF8'),key_bytes,'sha256'))
-    <>sha256(decode(p_mac,'hex')) then return no; end if;
+ if p_mac !~ '^[a-f0-9]{64}$' or
+    blid_call_test.device_proof(p_device,v,msg,p_mac) is not true then return no; end if;
  result:=blid_call_test.act(v,s,p_device,p_op,p_ref,p_code);
  insert into blid_call_test.log(action,actor,ref) values(p_op||'.'||(result->>'status'),v,p_ref);
  return result||jsonb_build_object('origin','SYNTHETIC_TEST_ONLY','telecom_verified',false,'identity_verified',false);
 exception when lock_not_available or invalid_text_representation then return no;
 end $$;
 revoke all on all functions in schema blid_call_test from public,anon,authenticated,service_role;
+grant execute on function blid_call_test.context(uuid),
+ blid_call_test.device_proof(uuid,uuid,text,text), blid_call_test.ready(uuid,uuid,uuid,uuid),
+ blid_call_test.mac(jsonb), blid_call_test.live(uuid,uuid), blid_call_test.directory(text),
+ blid_call_test.act(uuid,uuid,uuid,text,uuid,text) to blid_call_runtime;
 grant execute on function blid_call_test.gateway(uuid,text,uuid,text,uuid,text) to authenticated;
 create function public.blid_test_call_v1(p_device uuid,p_op text,p_ref uuid,p_code text,p_nonce uuid,p_mac text)
 returns jsonb language sql volatile security invoker set search_path=''
 return blid_call_test.gateway(p_device,p_op,p_ref,p_code,p_nonce,p_mac);
 revoke all on function public.blid_test_call_v1(uuid,text,uuid,text,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.blid_test_call_v1(uuid,text,uuid,text,uuid,text) to authenticated;
-grant blid_v2_api_owner to postgres with set true;
-grant create on schema public to blid_v2_api_owner;
-alter function public.blid_test_call_v1(uuid,text,uuid,text,uuid,text) owner to blid_v2_api_owner;
-revoke create on schema public from blid_v2_api_owner;
-revoke blid_v2_api_owner from postgres;
+-- The public invoker stays with the executor. No CREATE grant on public.
+-- PG17 gives the creator a separate ADMIN-only membership. Do not touch it.
+-- Scope temporary SET to a new, transaction-local grant by this executor.
+do $owner$
+begin
+ if pg_has_role('postgres','blid_call_runtime','SET')
+    or (select count(*) from pg_auth_members where roleid='blid_call_runtime'::regrole
+        and member='postgres'::regrole and admin_option and not inherit_option and not set_option
+        and grantor<>'postgres'::regrole)<>1
+    or exists(select from pg_auth_members where roleid='blid_call_runtime'::regrole
+       and (member<>'postgres'::regrole or grantor='postgres'::regrole or inherit_option or set_option))
+    then raise exception 'Unexpected new role grant'; end if;
+ if not pg_has_role('postgres','blid_call_runtime','SET') then
+  grant blid_call_runtime to postgres with set true, inherit false, admin false granted by postgres;
+  grant create on schema blid_call_test to blid_call_runtime;
+  alter function blid_call_test.gateway(uuid,text,uuid,text,uuid,text) owner to blid_call_runtime;
+  revoke create on schema blid_call_test from blid_call_runtime;
+  revoke blid_call_runtime from postgres granted by postgres;
+ end if;
+ if pg_has_role('postgres','blid_call_runtime','SET')
+    or (select count(*) from pg_auth_members where roleid='blid_call_runtime'::regrole
+        and member='postgres'::regrole and admin_option and not inherit_option and not set_option
+        and grantor<>'postgres'::regrole)<>1
+    or exists(select from pg_auth_members where roleid='blid_call_runtime'::regrole
+        and (grantor='postgres'::regrole or inherit_option or set_option or member<>'postgres'::regrole))
+    or exists(select from pg_roles where rolname='blid_call_runtime' and
+        (rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))
+    or exists(select from pg_auth_members where member='blid_call_runtime'::regrole)
+    or not exists(select from pg_proc where oid='blid_call_test.gateway(uuid,text,uuid,text,uuid,text)'::regprocedure
+        and prosecdef and proowner='blid_call_runtime'::regrole)
+    or has_table_privilege('blid_call_runtime','blid_call_test.secret','SELECT')
+    or has_schema_privilege('blid_call_runtime','public','CREATE')
+    or has_schema_privilege('blid_call_runtime','blid_call_test','CREATE')
+    or has_schema_privilege('blid_call_runtime','blid_core_v1_test','USAGE,CREATE')
+    or has_schema_privilege('blid_call_runtime','blid_sim_test','USAGE,CREATE')
+    then raise exception 'Unexpected runtime privileges'; end if;
+end $owner$;
 notify pgrst, 'reload schema';

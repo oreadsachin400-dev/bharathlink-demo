@@ -1,6 +1,6 @@
 -- TEST rollback suite. Only fresh synthetic fixtures. No real session or hold touched.
 begin;
--- MIGRATION
+-- Installed-version fixture suite. Use the generated rehearsal before installation.
 create temp table passed(name text primary key) on commit drop;
 grant insert on passed to authenticated;
 create function pg_temp.ok(label text, good boolean) returns void language plpgsql as $$
@@ -19,12 +19,16 @@ begin
 end $$;
 create function pg_temp.call_org(d uuid,k bytea,op text,b uuid default null,qr text default null)
 returns jsonb language plpgsql set search_path='' as $$
-declare c jsonb;
+declare c jsonb; switch_role boolean:=current_user='postgres';
 begin
+ if switch_role then set local role authenticated; end if;
  c:=public.blid_test_call_v1(d,op,b,qr,null,null);
- if c->>'status' is distinct from 'CHALLENGE' then return c; end if;
- return public.blid_test_call_v1(d,op,b,qr,(c->>'nonce')::uuid,
-   encode(extensions.hmac(convert_to(c->>'message','UTF8'),k,'sha256'),'hex'));
+ if c->>'status'='CHALLENGE' then
+  c:=public.blid_test_call_v1(d,op,b,qr,(c->>'nonce')::uuid,
+    encode(extensions.hmac(convert_to(c->>'message','UTF8'),k,'sha256'),'hex'));
+ end if;
+ if switch_role then set local role postgres; end if;
+ return c;
 end $$;
 do $$
 declare
@@ -57,7 +61,27 @@ begin
  select id into org1 from blid_call_test.org where category='BANK';
  select id into org2 from blid_call_test.org where category='MSME';
  insert into blid_core_v1_test.identities(blid,synthetic_subject) values(reviewer,gen_random_uuid());
- perform pg_temp.ok('zero private policies',(select count(*)=0 from pg_policies where schemaname='blid_call_test'));
+ perform pg_temp.ok('runtime policies only',(select count(*)=14 and
+   bool_and(roles=array['blid_call_runtime'::name] and tablename<>'secret')
+   from pg_policies where schemaname='blid_call_test'));
+ perform pg_temp.ok('definer owner',(select prosecdef and proowner='blid_call_runtime'::regrole
+   and proconfig @> array['search_path=""'] from pg_proc where oid=
+   'blid_call_test.gateway(uuid,text,uuid,text,uuid,text)'::regprocedure));
+ perform pg_temp.ok('invoker stays with executor',(select not prosecdef and proowner='postgres'::regrole
+   from pg_proc where oid='public.blid_test_call_v1(uuid,text,uuid,text,uuid,text)'::regprocedure));
+ perform pg_temp.ok('runtime limited',not exists(select from pg_roles where rolname='blid_call_runtime'
+   and (rolcanlogin or rolsuper or rolcreaterole or rolcreatedb or rolinherit or rolbypassrls or rolreplication)));
+ perform pg_temp.ok('no client runtime membership',not exists(select from pg_auth_members
+   where member='blid_call_runtime'::regrole or (roleid='blid_call_runtime'::regrole and
+    (member<>'postgres'::regrole or inherit_option or set_option or grantor='postgres'::regrole))));
+ perform pg_temp.ok('no key access',not has_table_privilege('blid_call_runtime','blid_call_test.secret','SELECT')
+   and not has_table_privilege('blid_call_runtime','blid_core_v1_test.device_keys','SELECT'));
+ perform pg_temp.ok('no registry writes',not has_table_privilege('blid_call_runtime','blid_call_test.org','INSERT,UPDATE,DELETE')
+   and not has_table_privilege('blid_call_runtime','blid_call_test.authority','INSERT,UPDATE,DELETE'));
+ perform pg_temp.ok('no envelope changes',not has_column_privilege('blid_call_runtime','blid_call_test.calls','payload','UPDATE'));
+ perform pg_temp.ok('private adapters closed',not exists(select from pg_proc f cross join pg_roles r
+   where f.pronamespace='blid_call_test'::regnamespace and f.proname<>'gateway'
+   and r.rolname in ('anon','authenticated','service_role') and has_function_privilege(r.oid,f.oid,'EXECUTE')));
  perform pg_temp.ok('service role denied',not has_function_privilege('service_role','public.blid_test_call_v1(uuid,text,uuid,text,uuid,text)','execute'));
  perform pg_temp.ok('public invoker',(select not prosecdef from pg_proc where oid='public.blid_test_call_v1(uuid,text,uuid,text,uuid,text)'::regprocedure));
  perform pg_temp.ok('registry verified',org1 is not null and org2 is not null);

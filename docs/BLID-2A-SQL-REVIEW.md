@@ -1,21 +1,48 @@
-# Phase 2A · SQL review required
+# Phase 2A · corrected ownership proposal
 
-**HOLD. No approval to install.** Target only Supabase TEST fsdusofbpwdrdvgexxyw. This document contains the complete proposed SQL and the separate emergency disable script. Read these as separate alternatives. Do not execute this document.
+**On hold.** Source changes only for fsdusofbpwdrdvgexxyw. No Stage 2 or Stage 3 authorisation. The original 59 offline passes describe the previous version only.
 
 ## Scope and permissions
 
-* [Exact migration file](../supabase/sql/blid_call_phase2a_test.sql) SHA-256 `dcc5d6c5ea3ded4edf0fdd22359995192c9de2edf3d7b7152056890b828e1ec1`. The migration tool must supply one outer transaction. Any error must roll back the entire submission. For manual review the outer BEGIN and COMMIT are shown explicitly below. No partial installation.
-* Eight new tables under blid_call_test. The SQL enables RLS on all eight. **Zero CREATE POLICY statements are intentional.** RLS denies ordinary clients by default. Schema usage and all direct table access are revoked for PUBLIC, anon, authenticated and service_role. No existing RLS policies change. No DELETE, DROP, TRUNCATE or update to existing account, session, device, SIM or recovery rows. Two UPDATEs act only on the three newly created organisation rows in the new schema.
-* Three TEST listings have reserved .invalid domains and deliberately non-routable numbers. Evidence and the derived contact suffixes are fixtures. No real verification. No employee or authority is seeded. No BLID is issued. No client registration or approval RPC.
-* Public RPC is SECURITY INVOKER owned by the existing non-login blid_v2_api_owner. The private gateway is SECURITY DEFINER owned by the migration executor with an empty search path. Its owner can bypass RLS. This is a privileged trust boundary. Only the pre-bound wrapper exposes it. The gateway and wrapper grant EXECUTE to authenticated. All private helpers remain closed to clients. The bootstrap temporarily grants postgres SET membership and the wrapper owner CREATE on public, then revokes both. Before activation confirm neither grant pre-exists, the owner is still non-login, and postgres is the migration executor. Stop on drift. Review the feasibility of a narrower definer owner separately.
-* Private operators control evidence and first-admin issuance. Issuer references are synthetic assertions by that trusted operator. No live independent human approval system or issuer authentication is provided. The shared Phase 1D advisory lock serializes decisions. No external telecom or KYC service is called.
-* The authenticated entry point exposes SEARCH, INVITE, ISSUE, OPEN, BLOCK and REPORT. SEARCH checks a trusted session and device without requiring call capability. INVITE, ISSUE and OPEN additionally use the existing Phase 1D gate. BLOCK and REPORT require an already opened record on the same session and device. No call media, real dialling, or PSTN origin assertion. The 20-challenge budget is per BLID per minute. A separate perimeter rate limit and key rotation/retention process are outstanding.
+* The public SECURITY INVOKER wrapper retains its creator postgres. No CREATE grant on public, no ownership change for existing functions and no grants or revocations involving blid_v2_api_owner. Abort unless the Stage 1 membership is exactly postgres as member, supabase_admin as grantor, ADMIN true, INHERIT false and SET false. Reject an unexpected existing runtime role, schema or wrapper.
+* PostgreSQL 17 creates the dedicated NOLOGIN NOINHERIT blid_call_runtime inside the transaction. The executor must have the expected ADMIN-only creator grant and no automatic SET/INHERIT. The conditional bootstrap uses a separate temporary grant made by postgres for the fresh role only. It transfers the private gateway, removes CREATE on the new schema and revokes only the temporary grant identified by grantor. The server-created ADMIN-only membership can remain for the new role. No pre-existing membership is edited. Stop on any unexpected grant or platform restriction.
+* The runtime owns only the gateway. It can read the registry and authority, append audit events, read and insert challenges, invitations, call records and blocks, and update only used, claimed, spent and reported columns. Fourteen policies on seven new tables serve this role alone. The secret table has zero policies. No client has private schema usage. Runtime policies allow all rows for their specified operations, so the gateway and helpers must enforce subject isolation.
+* Four private, fixed-search-path SECURITY DEFINER helpers owned by postgres bridge session/device context, device proof validation, SIM eligibility and signing. No direct grants to clients or existing schema changes. No raw keys returned. The helpers remain privileged and require review because postgres can bypass RLS. The signer accepts an internal JSON envelope. Any runtime compromise may enable signing. The wrapper never accepts such envelopes from clients. Check inherited PUBLIC privileges and platform defaults before activation.
+* Three TEST listings only. No real vetting, employee credentials, phone routing or external API. No changes to existing authentication, recovery, device or SIM records during migration. The separate rehearsal uses temporary synthetic rows and rollback. Sequence increments may survive rollback. RLS on all eight new tables. No existing policy changes.
+
+## Review of the rollback-only plan
+
+[Complete Stage 2 SQL](../supabase/review/blid_call_stage2_rollback.sql) includes the [baseline](../supabase/review/blid_call_baseline.sql), exact migration and [fixture suite](../supabase/review/blid_call_phase2a_test.sql). It requires a single transaction and a runner that stops on error. Never run the migration body separately for Stage 2. Compare existing role attributes and memberships including grantor and options, database/schema/table/column/type/function/default ACLs, ownership, definer settings, RLS flags and policies, identity and recovery digests. Temporary namespaces and named new objects are excluded from prior-state comparisons. Check new grants and ownership independently and verify the new objects disappear on rollback to the outer savepoint. A final ROLLBACK removes the baseline itself. Final preserved-state checks run after savepoint restoration inside the transaction. A post-disconnect readback would be separate.
+
+The pinned recovery hash must still match. If legitimate progress changes it, stop for review. Never restore an older checkpoint. Schema drift, concurrent changes or session timestamp formatting can also stop the rehearsal. After any failure ensure the transaction is rolled back. A passing assertion count by itself is insufficient. Require the RESTORED result and successful transaction rollback. No approval to perform this procedure is implied.
+
+Run the file-only consistency checker with `python supabase/review/build_call_review.py --check`. It has no database connection.
 
 ## Complete migration including transaction boundary
+
+SHA-256 of the [migration body](../supabase/sql/blid_call_phase2a_test.sql) is `1b6ed10cb3c50513cad0fb86a756e9bb69d35e5c4a1f4f42670098420e864ae0`. One transaction only. The outer boundary shown here is for review. A transactional migration runner supplies it.
 
 ~~~sql
 begin;
 -- fsdusofbpwdrdvgexxyw only. Apply atomically. No provider or real directory.
+-- Single outer transaction required. Never reuse an existing principal.
+do $preflight$
+begin
+ if current_user <> 'postgres' or session_user <> 'postgres'
+    or current_setting('server_version_num')::int < 170000
+    or coalesce(current_setting('createrole_self_grant',true),'') <> ''
+    or to_regrole('blid_call_runtime') is not null
+    or to_regnamespace('blid_call_test') is not null
+    or exists(select from pg_proc where pronamespace='public'::regnamespace and proname='blid_test_call_v1')
+    or (select count(*) from pg_auth_members where roleid='blid_v2_api_owner'::regrole
+        or member='blid_v2_api_owner'::regrole) <> 1
+    or not exists(select from pg_auth_members where member='postgres'::regrole
+        and roleid='blid_v2_api_owner'::regrole and grantor='supabase_admin'::regrole
+        and admin_option and not inherit_option and not set_option)
+    or has_schema_privilege('blid_v2_api_owner','public','CREATE')
+    then raise exception 'Phase 2A baseline mismatch'; end if;
+end $preflight$;
+create role blid_call_runtime nologin noinherit;
 create schema blid_call_test;
 revoke all on schema blid_call_test from public,anon,authenticated,service_role;
 create table blid_call_test.org(
@@ -62,6 +89,29 @@ do $$ declare n text; begin
  end loop;
 end $$;
 revoke all on all tables in schema blid_call_test from public,anon,authenticated,service_role;
+
+-- Only the fresh gateway owner gets these policies. No key table policy.
+grant usage on schema blid_call_test to blid_call_runtime;
+grant select on blid_call_test.org, blid_call_test.authority to blid_call_runtime;
+grant insert on blid_call_test.log to blid_call_runtime;
+grant select,insert on blid_call_test.nonces, blid_call_test.invites,
+ blid_call_test.calls, blid_call_test.blocks to blid_call_runtime;
+grant update(used) on blid_call_test.nonces to blid_call_runtime;
+grant update(claimed) on blid_call_test.invites to blid_call_runtime;
+grant update(spent,reported) on blid_call_test.calls to blid_call_runtime;
+do $policies$
+declare n text;
+begin
+ foreach n in array array['org','authority','nonces','invites','calls','blocks'] loop
+  execute format('create policy runtime_read on blid_call_test.%I for select to blid_call_runtime using (true)',n);
+ end loop;
+ foreach n in array array['log','nonces','invites','calls','blocks'] loop
+  execute format('create policy runtime_append on blid_call_test.%I for insert to blid_call_runtime with check (true)',n);
+ end loop;
+ foreach n in array array['nonces','invites','calls'] loop
+  execute format('create policy runtime_change on blid_call_test.%I for update to blid_call_runtime using (true) with check (true)',n);
+ end loop;
+end $policies$;
 
 -- Operator-only synthetic review. Never accept arbitrary reviewer flags from clients.
 create function blid_call_test.guard() returns trigger language plpgsql set search_path='' as $$
@@ -119,11 +169,11 @@ create function blid_call_test.live(aid uuid,v uuid) returns boolean language sq
  and p.scope='ADMIN' and o.state='VERIFIED' and p.revoked is null and a.revoked is null
  and least(o.expires,p.expires,a.expires)>clock_timestamp() and greatest(a.issued,p.issued,o.reviewed)<=clock_timestamp())
 $$;
-create function blid_call_test.mac(j jsonb) returns text language sql set search_path='' as $$
+create function blid_call_test.mac(j jsonb) returns text language sql security definer set search_path='' as $$
  select encode(extensions.hmac(convert_to('fsdusofbpwdrdvgexxyw|CALL2A|'||j::text,'UTF8'),k,'sha256'),'hex')
  from blid_call_test.secret
 $$;
-create function blid_call_test.ready(v uuid,s uuid,d uuid,b uuid) returns boolean language sql volatile set search_path='' as $$
+create function blid_call_test.ready(v uuid,s uuid,d uuid,b uuid) returns boolean language sql volatile security definer set search_path='' as $$
  select exists(select from blid_core_v1_test.account_links l where l.blid=v and
  blid_sim_test.act(l.account_id,v,s,d,'USE',b,null)->>'status'='SIMULATED_ACCESS')
 $$;
@@ -186,24 +236,40 @@ begin
  'organisationStatus',o.state,'role',j->>'role','department',o.dept,'branch',o.branch,'authority','CURRENT',
  'declaredPurpose',j->>'purpose','callback',o.phone,'expires',j->'exp');
 end $$;
+-- Fixed private bridges. The runtime never receives a device secret or a grant
+-- on prior schemas. Identity comes only from the current verified session.
+create function blid_call_test.context(d uuid)
+returns table(person uuid,subject uuid,sid uuid)
+language plpgsql volatile security definer set search_path='' as $$
+begin
+ person:=(blid_core_v1_test.read_my_profile_v2()->>'blid')::uuid;
+ subject:=auth.uid(); sid:=(auth.jwt()->>'session_id')::uuid;
+ if person is not null and blid_sim_test.allowed(person,d)
+    and blid_core_v1_test.device_session_live(subject,sid)
+    and (auth.jwt()->>'exp')::numeric>extract(epoch from clock_timestamp())
+    and exists(select from blid_core_v1_test.device_keys k where k.id=d
+        and k.account_id=subject and k.blid=person)
+ then return next; end if;
+end $$;
+create function blid_call_test.device_proof(d uuid,v uuid,msg text,proof text)
+returns boolean language sql volatile security definer set search_path='' as $$
+ select exists(select from blid_core_v1_test.device_keys k where k.id=d and k.blid=v
+  and k.account_id=auth.uid() and proof ~ '^[a-f0-9]{64}$'
+  and sha256(extensions.hmac(convert_to(msg,'UTF8'),k.secret,'sha256'))=sha256(decode(proof,'hex')))
+$$;
 create function blid_call_test.gateway(p_device uuid,p_op text,p_ref uuid,p_code text,p_nonce uuid,p_mac text)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
  no constant jsonb:='{"status":"DENIED","origin":"SYNTHETIC_TEST_ONLY"}';
- u uuid; s uuid; v uuid; key_bytes bytea; h bytea; msg text; challenge uuid; result jsonb;
+ u uuid; s uuid; v uuid; h bytea; msg text; challenge uuid; result jsonb;
 begin
  if p_op is null or p_op not in ('SEARCH','INVITE','ISSUE','OPEN','BLOCK','REPORT')
    or (p_op='SEARCH')<>(p_ref is null) or length(coalesce(p_code,''))>96
    or (p_op in ('SEARCH','ISSUE','OPEN'))<>(p_code is not null)
    or (p_op='OPEN' and p_code !~ '^[a-f0-9]{64}$')
    or (p_nonce is null)<>(p_mac is null) then return no; end if;
- v:=(blid_core_v1_test.read_my_profile_v2()->>'blid')::uuid;
- if v is null or not pg_try_advisory_xact_lock(137921,12026) then return no; end if;
- u:=auth.uid(); s:=(auth.jwt()->>'session_id')::uuid;
- if not blid_sim_test.allowed(v,p_device) or not blid_core_v1_test.device_session_live(u,s)
-    or (auth.jwt()->>'exp')::numeric<=extract(epoch from clock_timestamp()) then return no; end if;
- select secret into key_bytes from blid_core_v1_test.device_keys
-   where id=p_device and account_id=u and blid=v;
+ if not pg_try_advisory_xact_lock(137921,12026) then return no; end if;
+ select c.person,c.subject,c.sid into v,u,s from blid_call_test.context(p_device) c;
  if not found then return no; end if;
  h:=sha256(convert_to(coalesce(p_code,''),'UTF8'));
  if p_nonce is null then
@@ -223,32 +289,68 @@ begin
      coalesce(p_ref::text,'-'),encode(h,'hex'),challenge);
  if p_nonce is null then return jsonb_build_object('status','CHALLENGE','nonce',challenge,
    'message',msg,'origin','SYNTHETIC_TEST_ONLY'); end if;
- if p_mac !~ '^[a-f0-9]{64}$' or sha256(extensions.hmac(convert_to(msg,'UTF8'),key_bytes,'sha256'))
-    <>sha256(decode(p_mac,'hex')) then return no; end if;
+ if p_mac !~ '^[a-f0-9]{64}$' or
+    blid_call_test.device_proof(p_device,v,msg,p_mac) is not true then return no; end if;
  result:=blid_call_test.act(v,s,p_device,p_op,p_ref,p_code);
  insert into blid_call_test.log(action,actor,ref) values(p_op||'.'||(result->>'status'),v,p_ref);
  return result||jsonb_build_object('origin','SYNTHETIC_TEST_ONLY','telecom_verified',false,'identity_verified',false);
 exception when lock_not_available or invalid_text_representation then return no;
 end $$;
 revoke all on all functions in schema blid_call_test from public,anon,authenticated,service_role;
+grant execute on function blid_call_test.context(uuid),
+ blid_call_test.device_proof(uuid,uuid,text,text), blid_call_test.ready(uuid,uuid,uuid,uuid),
+ blid_call_test.mac(jsonb), blid_call_test.live(uuid,uuid), blid_call_test.directory(text),
+ blid_call_test.act(uuid,uuid,uuid,text,uuid,text) to blid_call_runtime;
 grant execute on function blid_call_test.gateway(uuid,text,uuid,text,uuid,text) to authenticated;
 create function public.blid_test_call_v1(p_device uuid,p_op text,p_ref uuid,p_code text,p_nonce uuid,p_mac text)
 returns jsonb language sql volatile security invoker set search_path=''
 return blid_call_test.gateway(p_device,p_op,p_ref,p_code,p_nonce,p_mac);
 revoke all on function public.blid_test_call_v1(uuid,text,uuid,text,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.blid_test_call_v1(uuid,text,uuid,text,uuid,text) to authenticated;
-grant blid_v2_api_owner to postgres with set true;
-grant create on schema public to blid_v2_api_owner;
-alter function public.blid_test_call_v1(uuid,text,uuid,text,uuid,text) owner to blid_v2_api_owner;
-revoke create on schema public from blid_v2_api_owner;
-revoke blid_v2_api_owner from postgres;
+-- The public invoker stays with the executor. No CREATE grant on public.
+-- PG17 gives the creator a separate ADMIN-only membership. Do not touch it.
+-- Scope temporary SET to a new, transaction-local grant by this executor.
+do $owner$
+begin
+ if pg_has_role('postgres','blid_call_runtime','SET')
+    or (select count(*) from pg_auth_members where roleid='blid_call_runtime'::regrole
+        and member='postgres'::regrole and admin_option and not inherit_option and not set_option
+        and grantor<>'postgres'::regrole)<>1
+    or exists(select from pg_auth_members where roleid='blid_call_runtime'::regrole
+       and (member<>'postgres'::regrole or grantor='postgres'::regrole or inherit_option or set_option))
+    then raise exception 'Unexpected new role grant'; end if;
+ if not pg_has_role('postgres','blid_call_runtime','SET') then
+  grant blid_call_runtime to postgres with set true, inherit false, admin false granted by postgres;
+  grant create on schema blid_call_test to blid_call_runtime;
+  alter function blid_call_test.gateway(uuid,text,uuid,text,uuid,text) owner to blid_call_runtime;
+  revoke create on schema blid_call_test from blid_call_runtime;
+  revoke blid_call_runtime from postgres granted by postgres;
+ end if;
+ if pg_has_role('postgres','blid_call_runtime','SET')
+    or (select count(*) from pg_auth_members where roleid='blid_call_runtime'::regrole
+        and member='postgres'::regrole and admin_option and not inherit_option and not set_option
+        and grantor<>'postgres'::regrole)<>1
+    or exists(select from pg_auth_members where roleid='blid_call_runtime'::regrole
+        and (grantor='postgres'::regrole or inherit_option or set_option or member<>'postgres'::regrole))
+    or exists(select from pg_roles where rolname='blid_call_runtime' and
+        (rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))
+    or exists(select from pg_auth_members where member='blid_call_runtime'::regrole)
+    or not exists(select from pg_proc where oid='blid_call_test.gateway(uuid,text,uuid,text,uuid,text)'::regprocedure
+        and prosecdef and proowner='blid_call_runtime'::regrole)
+    or has_table_privilege('blid_call_runtime','blid_call_test.secret','SELECT')
+    or has_schema_privilege('blid_call_runtime','public','CREATE')
+    or has_schema_privilege('blid_call_runtime','blid_call_test','CREATE')
+    or has_schema_privilege('blid_call_runtime','blid_core_v1_test','USAGE,CREATE')
+    or has_schema_privilege('blid_call_runtime','blid_sim_test','USAGE,CREATE')
+    then raise exception 'Unexpected runtime privileges'; end if;
+end $owner$;
 notify pgrst, 'reload schema';
 commit;
 ~~~
 
-## Rollback plan
+## Separate emergency disable after activation
 
-Before commit abort the transaction on any mismatch. After commit stop writers and keep browser sign-in disabled. Use the separate disable script below only after confirmation. This is a reversible service shutdown that retains all evidence and audit rows. It does not remove the schema or reverse migration history.
+Abort on any unexpected result before commit. After commit, stop writers and disable entry points only under separate approval. This retains the private records, runtime role and audit trail. Verify client denial and compare the baseline. Wait for outstanding grants to expire before any reviewed reopening. No schema or role destruction is proposed.
 
 ~~~sql
 -- REVIEW ONLY. Emergency disable AFTER activation, exclusively on fsdusofbpwdrdvgexxyw.
@@ -261,7 +363,3 @@ revoke execute on function blid_call_test.gateway(uuid,text,uuid,text,uuid,text)
 notify pgrst, 'reload schema';
 commit;
 ~~~
-
-Verify both EXECUTE privileges are false for authenticated and anon. Confirm HTTP denial and compare the account, recovery and device fingerprints. Let every outstanding challenge, invitation and call expire before a separately reviewed reopening. Keep the page in simulation mode. Any permanent removal would require separate review of complete destructive SQL. No such SQL is proposed.
-
-[Separate rollback-only synthetic test suite](../supabase/review/blid_call_phase2a_test.sql) · [Results and limitations](BLID-2A-TEST.md)
