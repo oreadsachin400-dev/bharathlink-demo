@@ -1,0 +1,19 @@
+name: Calling enrolment offline evidence
+on:
+  push:
+    branches: ['review/verified-call-evidence-v1']
+    paths: ['review/verified-calling/enrolment-*.mjs', '.github/workflows/calling-enrolment-offline.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --version && node review/verified-calling/enrolment-proof.test.mjs && node review/verified-calling/enrolment-verifier-adapter.test.mjs
