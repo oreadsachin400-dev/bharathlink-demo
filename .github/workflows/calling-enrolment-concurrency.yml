@@ -1,0 +1,45 @@
+name: Calling enrolment concurrency
+on:
+  push:
+    branches: ['review/verified-call-evidence-v1']
+    paths: ['.github/workflows/calling-enrolment-concurrency.yml','review/verified-calling/enrolment-concurrency.sql']
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: disposable
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f review/verified-calling/enrolment-concurrency.sql
+          call="select blid_call_test.consume_approved_candidate(repeat('A',43),'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003',repeat('B',43));"
+          psql -X -At -v ON_ERROR_STOP=1 -c "begin; $call select pg_sleep(3); commit;" > first.out &
+          first=$!
+          sleep 0.5
+          psql -X -At -v ON_ERROR_STOP=1 -c "$call" > second.out &
+          second=$!
+          wait "$first"
+          wait "$second"
+          cat first.out second.out
+          test "$(grep -xc t first.out)" = 1
+          test "$(cat second.out)" = f
+          test "$(psql -X -At -c 'select count(*) from blid_call_test.enrolment_challenge_candidate where consumed_at is not null')" = 1
+          test "$(psql -X -At -c 'select count(*) from blid_call_test.enrolment_operator_candidate where consumed_at is not null')" = 1
+          echo 'PASS: duplicate consumption rejected across independent connections; both records consumed'
