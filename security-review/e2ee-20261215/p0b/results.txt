@@ -1,0 +1,89 @@
+17.5
+1 separate verifier connections
+2 lab_client restricted
+3 lab_client select * from vault.devices
+4 lab_client select * from vault.messages
+5 lab_client update vault.accounts set held=false
+6 lab_client insert into vault.devices default values
+7 lab_client set role lab_owner
+8 lab_client create table public.x(i int)
+9 lab_verifier restricted
+10 lab_verifier select * from vault.devices
+11 lab_verifier select * from vault.messages
+12 lab_verifier update vault.accounts set held=false
+13 lab_verifier insert into vault.devices default values
+14 lab_verifier set role lab_owner
+15 lab_verifier create table public.x(i int)
+16 client select rpc.issue('x','{}')
+17 client select rpc.finish('x',gen_random_uuid(),'{}')
+18 client set role lab_verifier
+19 all nine tables force RLS
+20 only pinned non-login definer RPCs
+21 RLS active for client even with SELECT
+22 populated table invisible through RLS
+23 duplicate public point with new metadata
+24 signing point as encryption key
+25 reject private JWK field
+26 signer nonexportable
+27 unknown bearer
+28 pending cannot self-authorize
+29 legacy remains held
+30 other account cannot approve
+31 substituted approval key
+32 nonmember directory
+33 wrong ECDH key
+34 wrong signing key
+35 same device different session at verifier
+36 same device different session at database
+37 other session proof
+38 other nonce signature
+39 valid dual proof
+40 memory replay
+41 durable challenge replay on other connection
+42 request substitution
+43 expired DB challenge
+44 signed approval of synthetic pending device
+45 newly approved device proves both keys
+46 held account
+47 ended session
+48 expired session
+49 P0-A to PostgreSQL and back
+50 existing payload decrypts
+51 attachment key in encrypted payload
+52 no clear content in stored body
+53 message replay with fresh proof
+54 nonmember cannot fetch
+55 other conversation
+56 missing recipient
+57 duplicate recipient
+58 untrusted extra
+59 wrong recipient owner
+60 wrong sender
+61 unknown ephemeral key
+62 reply reference
+63 existing blob reuse
+64 all failed sends atomic
+65 held edit
+66 held reply
+67 held forward
+68 held register
+69 concurrent duplicate lock overlap
+70 concurrent duplicate rejected
+71 exactly one committed copy
+72 device revocation lock overlap
+73 device revocation rejected
+74 terminal approval rejection
+75 revoked history access
+76 revoked record immutable
+77 membership overlap
+78 stale membership rejected
+79 later joiner old message
+80 later joiner old attachment
+81 new member can receive later ciphertext
+82 removed member
+83 rejoined old message
+84 rejoined old attachment
+85 original ciphertext preserved
+86 member without eligible directory evidence
+87 only three successful writes
+87 checks passed
