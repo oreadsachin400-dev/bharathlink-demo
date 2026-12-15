@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';connect-src https://fsdusofbpwdrdvgexxyw.supabase.co;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>BharathLink · Caller check</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#122b43;font:16px/1.5 system-ui,sans-serif}main{max-width:34rem;margin:auto;padding:20px 14px 60px}
+header,article{display:flex;align-items:center;gap:12px}header{justify-content:space-between;margin-bottom:18px;font-weight:800}
+small{font-weight:700;font-size:.78rem;letter-spacing:.07em;text-transform:uppercase}
+section{padding:20px;margin:12px 0;border-radius:22px;background:white;box-shadow:0 3px 12px #10283b0a}
+h1,h2,p{margin:0 0 10px}h1{font-size:1.6rem;letter-spacing:-.04em}h2{font-size:1.25rem}
+#card{background:#112d46;color:white}#card small{color:#9de9df}article{margin:18px 0}
+#icon{background:#d8fbec;color:#0c4b46;display:grid;place-items:center;width:58px;height:58px;border-radius:20px;font-size:1.25rem;font-weight:800;flex:none}
+#title{margin:0}dl{display:grid;grid-template-columns:42% 58%;gap:0;font-size:.91rem}
+dt,dd{padding:9px 0;border-bottom:1px solid #38516a}dt{color:#d2deeb}dd{margin:0;text-align:right;font-weight:650}
+aside{background:#fff1d1;color:#573602;padding:12px;border-radius:12px;margin-bottom:12px;font-size:.94rem}
+button,input,select{font:inherit;display:block;border:1px solid #748598;border-radius:12px;width:100%;padding:12px;margin:6px 0 12px}
+button{font-weight:700;background:#006457;color:white;border:0;cursor:pointer}button:disabled{opacity:.65}#card button{background:#dcf6ef;color:#154238}
+.row{display:flex;gap:10px}.row button{background:#e8eef6!important;color:#213752!important}
+output{display:block;white-space:pre-line;overflow-wrap:anywhere}#state{padding:10px;border-radius:10px;background:#eff4f8;font-weight:650}
+#state[data-kind=PASS]{color:#064c36;background:#d4f7e7}#state[data-kind=FAIL],#state[data-kind=BLOCKED]{color:#7f2619;background:#ffede6}
+[hidden]{display:none!important}
+</style>
+<main>
+<header>BharathLink <small>TEST ONLY · 2A</small></header>
+<h1>Who’s calling?</h1>
+<label>Explore a simulation<select id="scenario"></select></label>
+<section id="card"><small id="source"></small>
+<article><span id="icon"></span><h2 id="title"></h2></article>
+<dl id="facts"></dl>
+<p>Caller-declared purpose · Service follow-up. Claims have not been checked.</p>
+<aside>Verified identity does not guarantee that a call or request is safe.</aside>
+<button id="callback">Check directory callback</button>
+<div class="row"><button id="report">Report demo</button><button id="block">Block demo</button></div>
+<output id="feedback" aria-live="polite"></output></section>
+<p>No verification does not mean fraud. Caller ID alone cannot authenticate a call. Demo controls stay on this page and never dial.</p>
+<section><small>Live TEST · Trusted browser</small><h2>Check the Trust Directory</h2>
+<p>Use TEST B on your trusted browser. This checks a synthetic listing and verifies that missing SIM evidence stops call setup.</p>
+<form id="login"><label>TEST B email<input id="mail" type="email" required></label><label>Password<input type="password" id="pw" required></label><button>Check access</button></form>
+<output id="state" aria-live="polite">Ready for TEST B</output>
+<div id="actions" hidden>
+<label>TEST name, .invalid domain or dummy number<input id="query" maxlength="64" value="River"></label>
+<button id="find">Search directory</button><output id="results"></output>
+<button id="logout">Sign out of TEST</button></div></section></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+__POLICY__
+const orgs=[['TEST River Bank','RB','Care','Central','0000010100'],['TEST Civic Office','CO','Services','North','0000010200'],['TEST Grove Works','GW','Sales','East','0000010300']];
+const scenes=['Bank','Government department','Business','Unverified caller','Revoked employee','Spoofed number','Expired authority','Official callback','Network evidence','BLID-linked number'];
+const blocked=new Set();
+scenes.forEach((v,i)=>$('scenario').add(new Option(v,i)));
+function show(){
+ const i=+$('scenario').value,o=orgs[i<3?i:0],unknown=[3,5].includes(i),pstn=[3,5,7,8,9].includes(i);
+ const label=callerLabel({organizationVerified:!unknown,endpointVerified:!unknown,authorityVerified:![4,6].includes(i),
+ revoked:i===4,expiresAt:Date.now()+(i===6?-1:60000),source:pstn?'PSTN':'IN_APP',
+ callBoundSignatureVerified:!pstn,callBoundNetworkEvidenceVerified:i===8,blidLinked:i===9});
+ $('source').textContent='Simulation · '+(pstn?'Telephone':'In-app')+' · TEST ONLY';
+ $('title').textContent=unknown?'Unknown caller':o[0];$('icon').textContent=unknown?'?':o[1];
+ $('facts').replaceChildren();
+ for(const [k,v] of Object.entries({'Organisation':unknown?'Unconfirmed':'Verified fixture','Call source':label,
+ 'Authority':i===4?'Revoked':i===6?'Expired':unknown||[7,9].includes(i)?'Unconfirmed':'Current fixture',
+ 'Role':unknown||[7,9].includes(i)?'Unknown':'Representative','Team · Branch':unknown?'Unknown':o[2]+' · '+o[3]})){
+  const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;$('facts').append(dt,dd);
+ }
+ $('feedback').textContent=blocked.has(i)?'Blocked in this simulation.':i===5?'A copied number is not proof of origin.':'';
+ $('callback').disabled=unknown;
+ $('callback').onclick=()=>$('feedback').textContent='TEST directory · '+o[4]+' · Non-dialable. Never use a number supplied by a caller.';
+ $('report').onclick=()=>$('feedback').textContent='Simulated report only. Nothing sent.';
+ $('block').onclick=()=>{blocked.add(i);show();};
+}
+$('scenario').onchange=show;show();
+const base='https://fsdusofbpwdrdvgexxyw.supabase.co',pub='__TEST_PUBLISHABLE__';
+const expected='ac06b922b7c6f07b2dc24e1d13bd7d0523dbf1b2336ef94522286b0178efa4fd';
+const enc=new TextEncoder(),hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
+const digest=async t=>hex(await crypto.subtle.digest('SHA-256',enc.encode(t)));
+let token,claims,local,blid,link,timer,busy=false;
+function note(kind,text){$('state').dataset.kind=kind;$('state').textContent=kind+' · '+text;}
+function requireOK(x){if(!x)throw Error('unconfirmed');}
+async function post(path,body){
+ const headers={apikey:pub,'Content-Type':'application/json'};
+ if(token)headers.Authorization='Bearer '+token;
+ const r=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(body),credentials:'omit',
+   redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+ requireOK(r.ok);
+ return r.status===204?null:r.json();
+}
+function loadKey(){
+ return new Promise((resolve,reject)=>{
+   const req=indexedDB.open('bharathlink-device-test-v1');
+   req.onupgradeneeded=()=>req.transaction.abort();
+   req.onerror=()=>reject(Error('missing'));
+   req.onsuccess=()=>{
+     const db=req.result;
+     if(!db.objectStoreNames.contains('keys')){db.close();reject(Error('missing'));return;}
+     const lookup=db.transaction('keys').objectStore('keys').get(expected);
+     lookup.onsuccess=()=>resolve(lookup.result);
+     lookup.onerror=()=>reject(Error('missing'));
+     db.close();
+   };
+ });
+}
+async function signed(op,ref=null,code=null){
+ const body={p_device:local.id,p_op:op,p_ref:ref,p_code:code,p_nonce:null,p_mac:null};
+ const path='/rest/v1/rpc/blid_test_call_v1', c=await post(path,body);
+ requireOK(c.origin==='SYNTHETIC_TEST_ONLY');
+ if(c.status==='DENIED')return c;
+ const msg=['BLID2A','fsdusofbpwdrdvgexxyw',blid,claims.sub,claims.session_id,local.id,op,ref||'-',await digest(code||''),c.nonce].join('|');
+ requireOK(c.status==='CHALLENGE'&&c.message===msg);
+ body.p_nonce=c.nonce;
+ body.p_mac=hex(await crypto.subtle.sign('HMAC',local.key,enc.encode(msg)));
+ const result=await post(path,body);
+ requireOK(result.origin==='SYNTHETIC_TEST_ONLY'&&!result.telecom_verified&&!result.identity_verified);
+ return result;
+}
+
+async function search(){
+ const q=$('query').value.trim();
+ $('results').textContent='';
+ if(!/^(?:[a-z ]{3,48}|[a-z]+\.invalid|00000\d{3}0[0-4])$/i.test(q))throw Error();
+ const data=await signed('SEARCH',null,q);
+ requireOK(data.status==='DIRECTORY');
+ $('results').textContent=data.entries.map(o=>[o.name+' · '+o.state+' · TEST ONLY',o.domain,o.branch+' · '+o.dept,
+ 'Callback '+o.callback,'Care '+o.care,'Fraud '+o.fraud,'Grievance '+o.grievance,'Escalation '+o.escalation,
+ 'Reviewed '+o.reviewed.slice(0,10)+' · expires '+o.expires.slice(0,10)].join('\n')).join('\n\n')||'No match. This does not indicate fraud.';
+ return data.entries;
+}
+async function inspect(){
+ $('query').value='River';
+ const rows=await search();
+ requireOK(rows.length===1&&rows[0].callback==='0000010100'&&rows[0].state==='VERIFIED');
+ const result=await signed('INVITE',crypto.randomUUID());
+ requireOK(result.status==='SIM_REQUIRED');
+ note('PASS','Signed directory lookup succeeded. Invalid SIM reference blocked. No call placed.');
+}
+async function signout(){
+ try{if(token)await post('/auth/v1/logout?scope=local',{});}
+ finally{token=claims=local=blid=null;$('login').hidden=false;$('actions').hidden=true;$('results').textContent='';}
+}
+async function run(fn){
+ if(busy)return;busy=true;
+ try{await fn();}catch{note('FAIL','Unable to verify. Check TEST availability, the trusted profile and sign-in.');}
+ finally{busy=false;}
+}
+$('find').onclick=()=>run(search);
+$('login').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const reply=post('/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('pw').value});
+ $('login').reset();token=(await reply).access_token;
+ try{
+   claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+   const p=await post('/rest/v1/rpc/blid_test_profile_v2',{});
+   requireOK(claims.iss===base+'/auth/v1'&&p.environment==='TEST'&&p.status==='SYNTHETIC_TEST_ONLY'&&
+     p.identity_verified===false&&await digest(claims.sub+'|'+p.blid)===expected);
+   blid=p.blid;
+   local=await loadKey().catch(()=>null);
+   if(!local){await signout();note('BLOCKED','No Phase 1C browser key. Use the trusted browser.');return;}
+   requireOK(local.key.extractable===false);
+   $('actions').hidden=false;$('login').hidden=true;await inspect();
+ }catch(error){await signout();throw error;}
+});};
+
+$('logout').onclick=()=>run(async()=>{await signout();note('DONE','TEST session signed out.');});
+
+if(!__ACTIVE__){
+ $('login').hidden=true;
+ note('BLOCKED','Hosted migration pending. Only the simulations above are available.');
+}
+</script>
+</html>

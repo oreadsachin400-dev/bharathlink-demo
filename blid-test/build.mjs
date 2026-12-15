@@ -73,3 +73,9 @@ const sim=read('phase1d.html').replace('__QR_LOCAL__',()=>qr).replace('__TEST_PU
 assert.deepEqual([...new Set(sim.match(/[a-z]{20}\.supabase\.co/g))],[ref+'.supabase.co']);
 for(const script of sim.matchAll(/<script>([\s\S]*?)<\/script>/g))new Script(script[1]);
 writeFileSync(new URL('phase1d.html',dir),sim);
+const call=read('phase2a.html').replace('__TEST_PUBLISHABLE__',key)
+ .replace('__POLICY__',()=>read('caller-label.mjs').replace('export function','function'))
+ .replace('__ACTIVE__','false');
+assert.deepEqual([...new Set(call.match(/[a-z]{20}\.supabase\.co/g))],[ref+'.supabase.co']);
+new Script(call.match(/<script>([\s\S]*?)<\/script>/)[1]);
+writeFileSync(new URL('phase2a.html',dir),call);
