@@ -1,6 +1,6 @@
 # BharathLink Phase 2A · TEST handoff
 
-**Correction pending review.** The original execution results below belong to b2b0d9f. Stage 2 at fc82f3c stopped on error 42883 in device_proof before the security assertions. All 16 baseline categories matched on independent readback. The [corrected helper and rollback checks](BLID-2A-SQL-REVIEW.md) await separate approval for a new rehearsal. Installation remains on hold.
+**Correction pending review.** The original execution results below belong to b2b0d9f. Stage 2 at fc82f3c stopped on error 42883 in device_proof before the security assertions. All 16 baseline categories matched on independent readback. The a1a1293 retry stopped at the relation guard with P0001 before the security fixtures. All 16 categories again matched on readback. The [relation comparison correction and offline evidence](BLID-2A-SQL-REVIEW.md) await separate approval for a hosted rehearsal. Installation remains on hold.
 
 15 December 2026 · isolated branch test/blid-core-v1-isolated · starting point af2d6d67578ac10cdd330f498ae147727b158fea. [Complete SQL for review and shutdown plan](BLID-2A-SQL-REVIEW.md). **Installation is on hold pending explicit review.** No hosted Phase 2A identity result has been established.
 

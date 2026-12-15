@@ -4,7 +4,26 @@
 
 ## Device proof correction
 
-The Stage 2 attempt at fc82f3c stopped with PostgreSQL 42883 before the assertions. The text input collided with the Phase 1C UUID column device_keys.proof. The helper now binds the hex check and decode to device_proof.p_proof, qualifies the other arguments with the function name and uses k for every device column. The positional signature and all authorization checks remain unchanged. The JSON field named proof in the call envelope still identifies recipient SIM evidence. This revision has offline checks only. A new rehearsal requires separate approval.
+The Stage 2 attempt at fc82f3c stopped with PostgreSQL 42883 before the assertions. The text input collided with the Phase 1C UUID column device_keys.proof. The helper now binds the hex check and decode to device_proof.p_proof, qualifies the other arguments with the function name and uses k for every device column. The positional signature and all authorization checks remain unchanged. The JSON field named proof in the call envelope still identifies recipient SIM evidence. At a1a1293 the hosted run reached the relation comparison, which raised P0001. Its independent readback matched the 16 baseline categories. No new hosted run is authorised.
+
+## Relation comparison correction · offline evidence
+
+The original projection filtered out blid_call_test by namespace. PostgreSQL stores oversized-value relations under pg_toast. On disposable PostgreSQL 17.5, the same eight table definitions and the Phase 1D LIKE source produced exactly 12 extra rows under the old projection. The reverse difference was empty. All 12 OIDs matched the following links. The hosted 17.11 failure retained only an aggregate category, so any additional hosted differences remain unknown.
+
+| Parent | Ordinary indexes | TOAST tables | TOAST indexes |
+|---|---:|---:|---:|
+| org | 5 | 1 | 1 |
+| authority | 1 | 1 | 1 |
+| log | 1 | 1 | 1 |
+| nonces | 3 | 1 | 1 |
+| secret | 1 | 1 | 1 |
+| invites | 1 | 0 | 0 |
+| calls | 1 | 1 | 1 |
+| blocks | 1 | 0 | 0 |
+
+The [baseline](../supabase/review/blid_call_baseline.sql) snapshots every non-temporary relation by OID, including existing TOAST objects. Only absent-at-baseline, permanent, postgres-owned additions are candidates. Require the eight named RLS tables, 14 named indexes linked through pg_index, and six exclusive TOAST pairs. Check reltoastrelid and internal pg_depend links for TOAST tables, then pg_index and automatic pg_depend links for valid unique TOAST indexes. No namespace-wide exception for storage or newly created Phase 2A relations. Unexpected additions, removals and modifications report OID and before/after catalog metadata. Restoration permits zero differences. The original aggregate checks remain active. Changed DDL, copied indexes or PostgreSQL layouts may stop a future rehearsal. Investigate drift before changing the expected inventory.
+
+[Offline regression](../supabase/review/test_call_relations.py) requires pg8000 and local PostgreSQL 17 binaries with pgcrypto. Run `python supabase/review/test_call_relations.py /path/to/pg17/bin` as an unprivileged OS user. It starts a new cluster on a private Unix socket with TCP disabled and disposes of it afterward. It exercises only catalog comparisons and synthetic table definitions. It does not run the Stage 2 bundle, access hosted data or simulate the pinned recovery fingerprint. The expected inventory, exact restoration and all 16 negative controls passed. The migration, fixture suite, checkpoint condition and transaction boundaries are unchanged. A new rehearsal requires separate approval.
 
 ## Scope and permissions
 
