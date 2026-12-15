@@ -1,0 +1,4 @@
+# Android caller card evidence
+15 December 2026, preview 6a299cdb, source commit 3461d64ce1e091d158d4bbaa87c064479cf85544.
+User-supplied physical Android screenshots confirm six offline UI scenarios: authenticated, revoked, expired, false verification, wrong call, missing evidence. All six displayed expected status; negative scenarios hid organisation details. No live call, backend response, real SIM, or legal identity verified. Node test execution log not independently confirmed. Do not repeat these completed UI cases without a regression reason.
+Next: dedicated synthetic login accounts, scoped device enrolment, signed-session logout replay denial, restricted API activation separately approved, backend-connected two-phone test. Preserve completed recovery and production. No credentials in repository.
