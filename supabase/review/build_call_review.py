@@ -10,6 +10,12 @@ migration = (root / "supabase/sql/blid_call_phase2a_test.sql").read_text()
 baseline = (review / "blid_call_baseline.sql").read_text()
 tests = (review / "blid_call_phase2a_test.sql").read_text()
 disable = (review / "blid_call_disable.sql").read_text()
+# Phase 1C device_keys.proof is a UUID. Neither hex operation may bind to it.
+proof_fn = migration.split("create function blid_call_test.device_proof(", 1)[1].split("$$;", 1)[0]
+assert proof_fn.startswith("d uuid,v uuid,msg text,p_proof text)")
+assert "device_proof.p_proof ~ '^[a-f0-9]{64}$'" in proof_fn
+assert "decode(device_proof.p_proof,'hex')" in proof_fn
+assert not re.search(r"\bproof\b", proof_fn)
 assert tests.count("\nbegin;\n") == 1 and tests.endswith("\nrollback;\n")
 assert not re.search(r"(?im)^\s*(commit|end transaction|abort|drop|delete|truncate)\b", migration+baseline+tests)
 assert not re.search(r"(?im)^\s*(grant|revoke).*?(blid_v2_api_owner|schema public)", migration)

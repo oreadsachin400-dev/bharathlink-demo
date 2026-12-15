@@ -225,11 +225,11 @@ begin
         and k.account_id=subject and k.blid=person)
  then return next; end if;
 end $$;
-create function blid_call_test.device_proof(d uuid,v uuid,msg text,proof text)
+create function blid_call_test.device_proof(d uuid,v uuid,msg text,p_proof text)
 returns boolean language sql volatile security definer set search_path='' as $$
- select exists(select from blid_core_v1_test.device_keys k where k.id=d and k.blid=v
-  and k.account_id=auth.uid() and proof ~ '^[a-f0-9]{64}$'
-  and sha256(extensions.hmac(convert_to(msg,'UTF8'),k.secret,'sha256'))=sha256(decode(proof,'hex')))
+ select exists(select from blid_core_v1_test.device_keys k where k.id=device_proof.d and k.blid=device_proof.v
+  and k.account_id=auth.uid() and device_proof.p_proof ~ '^[a-f0-9]{64}$'
+  and sha256(extensions.hmac(convert_to(device_proof.msg,'UTF8'),k.secret,'sha256'))=sha256(decode(device_proof.p_proof,'hex')))
 $$;
 create function blid_call_test.gateway(p_device uuid,p_op text,p_ref uuid,p_code text,p_nonce uuid,p_mac text)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$

@@ -2,6 +2,10 @@
 
 **On hold.** Source changes only for fsdusofbpwdrdvgexxyw. No Stage 2 or Stage 3 authorisation. The original 59 offline passes describe the previous version only.
 
+## Device proof correction
+
+The Stage 2 attempt at fc82f3c stopped with PostgreSQL 42883 before the assertions. The text input collided with the Phase 1C UUID column device_keys.proof. The helper now binds the hex check and decode to device_proof.p_proof, qualifies the other arguments with the function name and uses k for every device column. The positional signature and all authorization checks remain unchanged. The JSON field named proof in the call envelope still identifies recipient SIM evidence. This revision has offline checks only. A new rehearsal requires separate approval.
+
 ## Scope and permissions
 
 * The public SECURITY INVOKER wrapper retains its creator postgres. No CREATE grant on public, no ownership change for existing functions and no grants or revocations involving blid_v2_api_owner. Abort unless the Stage 1 membership is exactly postgres as member, supabase_admin as grantor, ADMIN true, INHERIT false and SET false. Reject an unexpected existing runtime role, schema or wrapper.
@@ -20,7 +24,7 @@ Run the file-only consistency checker with `python supabase/review/build_call_re
 
 ## Complete migration including transaction boundary
 
-SHA-256 of the [migration body](../supabase/sql/blid_call_phase2a_test.sql) is `1b6ed10cb3c50513cad0fb86a756e9bb69d35e5c4a1f4f42670098420e864ae0`. One transaction only. The outer boundary shown here is for review. A transactional migration runner supplies it.
+SHA-256 of the [migration body](../supabase/sql/blid_call_phase2a_test.sql) is `7b64453274910e8e32ed64a2359093c0a67441b60feb738e905c5cee684f2840`. One transaction only. The outer boundary shown here is for review. A transactional migration runner supplies it.
 
 ~~~sql
 begin;
@@ -251,11 +255,11 @@ begin
         and k.account_id=subject and k.blid=person)
  then return next; end if;
 end $$;
-create function blid_call_test.device_proof(d uuid,v uuid,msg text,proof text)
+create function blid_call_test.device_proof(d uuid,v uuid,msg text,p_proof text)
 returns boolean language sql volatile security definer set search_path='' as $$
- select exists(select from blid_core_v1_test.device_keys k where k.id=d and k.blid=v
-  and k.account_id=auth.uid() and proof ~ '^[a-f0-9]{64}$'
-  and sha256(extensions.hmac(convert_to(msg,'UTF8'),k.secret,'sha256'))=sha256(decode(proof,'hex')))
+ select exists(select from blid_core_v1_test.device_keys k where k.id=device_proof.d and k.blid=device_proof.v
+  and k.account_id=auth.uid() and device_proof.p_proof ~ '^[a-f0-9]{64}$'
+  and sha256(extensions.hmac(convert_to(device_proof.msg,'UTF8'),k.secret,'sha256'))=sha256(decode(device_proof.p_proof,'hex')))
 $$;
 create function blid_call_test.gateway(p_device uuid,p_op text,p_ref uuid,p_code text,p_nonce uuid,p_mac text)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
