@@ -13,3 +13,5 @@ await writeFile('.review-preview-assets/_headers','/*\n  X-Robots-Tag: noindex, 
 const diagnostic=await readFile('review/calling-auth-diagnostic.html','utf8');
 if(!diagnostic.includes('https://fsdusofbpwdrdvgexxyw.supabase.co') || diagnostic.includes('lhaiwfdzynssgxmtlytl')) throw Error('Diagnostic TEST host check failed');
 await writeFile('.review-preview-assets/calling-auth-diagnostic.html',diagnostic);
+
+for(const [source,target] of [['review/caller-card-preview.html','caller-card-preview.html'],['review/verified-calling/synthetic-caller-card.mjs','synthetic-caller-card.mjs']]) await writeFile('.review-preview-assets/'+target,await readFile(source));
