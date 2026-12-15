@@ -30,6 +30,6 @@ begin
  return true;
 end $$;
 revoke all on function blid_call_test.consume_approved_candidate(text,uuid,uuid,uuid,text) from public,anon,authenticated,service_role,blid_call_runtime;
-commit;
+
 insert into blid_call_test.enrolment_challenge_candidate values(repeat('A',43),'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003',repeat('B',43),now(),now()+interval '60 seconds',null);
 insert into blid_call_test.enrolment_operator_candidate values(repeat('A',43),now()+interval '60 seconds',null);
