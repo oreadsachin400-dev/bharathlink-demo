@@ -43,3 +43,19 @@ jobs:
           test "$(psql -X -At -c 'select count(*) from blid_call_test.enrolment_challenge_candidate where consumed_at is not null')" = 1
           test "$(psql -X -At -c 'select count(*) from blid_call_test.enrolment_operator_candidate where consumed_at is not null')" = 1
           echo 'PASS: duplicate consumption rejected across independent connections; both records consumed'
+          # Fresh fixture for rollback race; previous committed evidence stays intact.
+          psql -X -v ON_ERROR_STOP=1 -c "insert into blid_call_test.enrolment_challenge_candidate values(repeat('R',43),'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003',repeat('B',43),now(),now()+interval '60 seconds',null); insert into blid_call_test.enrolment_operator_candidate values(repeat('R',43),now()+interval '60 seconds',null);"
+          call="${call/repeat(\'A\',43)/repeat(\'R\',43)}"
+          psql -X -At -v ON_ERROR_STOP=1 -c "begin; $call select pg_sleep(3); rollback;" > rollback.out &
+          first=$!
+          sleep 0.5
+          psql -X -At -v ON_ERROR_STOP=1 -c "$call" > retry.out &
+          second=$!
+          wait "$first"
+          wait "$second"
+          cat rollback.out retry.out
+          test "$(grep -xc t rollback.out)" = 1
+          test "$(cat retry.out)" = t
+          test "$(psql -X -At -c 'select count(*) from blid_call_test.enrolment_challenge_candidate where consumed_at is not null')" = 2
+          test "$(psql -X -At -c 'select count(*) from blid_call_test.enrolment_operator_candidate where consumed_at is not null')" = 2
+          echo 'PASS: waiting request succeeds after first transaction rollback'
