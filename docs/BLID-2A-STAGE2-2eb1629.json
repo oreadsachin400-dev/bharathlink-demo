@@ -1,0 +1,215 @@
+{
+  "tested_commit": "2eb16297daec0362b8fe4f43c0d0588bd676b93b",
+  "project": "fsdusofbpwdrdvgexxyw",
+  "returned_rows": [
+    {
+      "state": "RESTORED",
+      "matched_categories": 16
+    }
+  ],
+  "assertion_count_returned": null,
+  "baseline_format": "[row count, SHA-256]",
+  "counts_order": [
+    "auth.users",
+    "auth.sessions",
+    "auth.refresh_tokens",
+    "public.profiles",
+    "device_keys",
+    "channels",
+    "bindings",
+    "events (SIM)",
+    "nonces (SIM)"
+  ],
+  "before": {
+    "extended_relations": "f6a312e00363f9c0bb360a69fa7537f9",
+    "recovery_status": "PENDING",
+    "baseline": {
+      "roles": [
+        32,
+        "f0d7ffde8e19df516dc3839ca143cbf15d7eb23ea9c582c12317b6a26efd108c"
+      ],
+      "types": [
+        1027,
+        "41fc20d0f9534890bcef82cde98850039513dbb6e8524600e7b60df18dc873fc"
+      ],
+      "columns": [
+        30,
+        "7f3d3ba76c679589c6e30e8608d2bd9ec7e72021a48b27f3e786583d3fc2f298"
+      ],
+      "devices": [
+        2,
+        "f23ad6d7ab7478d4b0fde0d198f8f206e9449d3a6cc3bafd7b954ae17518c451"
+      ],
+      "schemas": [
+        31,
+        "a0bc815fed9f0f5810ea058a57018f48baf9c6ba4baaaf474561395a67b69d68"
+      ],
+      "database": [
+        1,
+        "3bda79de3dd6f210e621ce6ebeb6bd94e03dd25ed6c1bbb0f166726da5341b8d"
+      ],
+      "defaults": [
+        27,
+        "5d31c4d9f6995020c4cc19b1b6b27750c68538da5a92a039ad95dd460412d341"
+      ],
+      "policies": [
+        53,
+        "a56ff2befa5b0af9f476ce39704c376715e248591b876dbd112ba3527ee4428b"
+      ],
+      "recovery": [
+        1,
+        "1a3cfb3cd49a321a8364d0aeb750d369cf0129fab7dc92cd596b1d036c30629a"
+      ],
+      "functions": [
+        3678,
+        "3afd22c6661b3bf77a1beebf70c8b6bec7a0d65ca9a39a1e70cef558827a4bfd"
+      ],
+      "relations": [
+        1271,
+        "59a0401ba061bebb55da028e5e1410dabea150b9ec519be9d16d48db92b14514"
+      ],
+      "identities": [
+        2,
+        "fc368b9746488a27c2dd59867b1328e7c1a0e9238eba4f5b18d158a6ec8c74e7"
+      ],
+      "memberships": [
+        25,
+        "4342ba501e2c625bae1aaa782708a44ff87f026b2a75f3b8b878ad80f27cac47"
+      ],
+      "account_links": [
+        2,
+        "4c8a0f9eeb26ab8c8172fbb4debf55f671493763fca8f0cdc289edcc610dd948"
+      ],
+      "device_events": [
+        3,
+        "c5f8ecaec0fe66f7707081d0f80e0f7b1a146c19f4b8510fd15c141200233829"
+      ],
+      "mobile_bindings": [
+        4,
+        "5f0b74020410521c2515199c94a3abb620f8b4433e7d678e23eec87471d5b79b"
+      ]
+    },
+    "checkpoint": "dbd21792a08b7e9e946f0ce236352f63",
+    "runtime": null,
+    "phase2a": null,
+    "rpc": 0,
+    "membership": [
+      [
+        "postgres",
+        "blid_v2_api_owner",
+        "supabase_admin",
+        true,
+        false,
+        false
+      ]
+    ],
+    "seq": 304,
+    "counts": [
+      6,
+      123,
+      209,
+      6,
+      2,
+      0,
+      0,
+      1,
+      2
+    ]
+  },
+  "after": {
+    "extended_relations": "f6a312e00363f9c0bb360a69fa7537f9",
+    "recovery_status": "PENDING",
+    "baseline": {
+      "roles": [
+        32,
+        "f0d7ffde8e19df516dc3839ca143cbf15d7eb23ea9c582c12317b6a26efd108c"
+      ],
+      "types": [
+        1027,
+        "41fc20d0f9534890bcef82cde98850039513dbb6e8524600e7b60df18dc873fc"
+      ],
+      "columns": [
+        30,
+        "7f3d3ba76c679589c6e30e8608d2bd9ec7e72021a48b27f3e786583d3fc2f298"
+      ],
+      "devices": [
+        2,
+        "f23ad6d7ab7478d4b0fde0d198f8f206e9449d3a6cc3bafd7b954ae17518c451"
+      ],
+      "schemas": [
+        31,
+        "a0bc815fed9f0f5810ea058a57018f48baf9c6ba4baaaf474561395a67b69d68"
+      ],
+      "database": [
+        1,
+        "3bda79de3dd6f210e621ce6ebeb6bd94e03dd25ed6c1bbb0f166726da5341b8d"
+      ],
+      "defaults": [
+        27,
+        "5d31c4d9f6995020c4cc19b1b6b27750c68538da5a92a039ad95dd460412d341"
+      ],
+      "policies": [
+        53,
+        "a56ff2befa5b0af9f476ce39704c376715e248591b876dbd112ba3527ee4428b"
+      ],
+      "recovery": [
+        1,
+        "1a3cfb3cd49a321a8364d0aeb750d369cf0129fab7dc92cd596b1d036c30629a"
+      ],
+      "functions": [
+        3678,
+        "3afd22c6661b3bf77a1beebf70c8b6bec7a0d65ca9a39a1e70cef558827a4bfd"
+      ],
+      "relations": [
+        1271,
+        "59a0401ba061bebb55da028e5e1410dabea150b9ec519be9d16d48db92b14514"
+      ],
+      "identities": [
+        2,
+        "fc368b9746488a27c2dd59867b1328e7c1a0e9238eba4f5b18d158a6ec8c74e7"
+      ],
+      "memberships": [
+        25,
+        "4342ba501e2c625bae1aaa782708a44ff87f026b2a75f3b8b878ad80f27cac47"
+      ],
+      "account_links": [
+        2,
+        "4c8a0f9eeb26ab8c8172fbb4debf55f671493763fca8f0cdc289edcc610dd948"
+      ],
+      "device_events": [
+        3,
+        "c5f8ecaec0fe66f7707081d0f80e0f7b1a146c19f4b8510fd15c141200233829"
+      ],
+      "mobile_bindings": [
+        4,
+        "5f0b74020410521c2515199c94a3abb620f8b4433e7d678e23eec87471d5b79b"
+      ]
+    },
+    "checkpoint": "dbd21792a08b7e9e946f0ce236352f63",
+    "runtime": null,
+    "phase2a": null,
+    "rpc": 0,
+    "membership": [
+      [
+        "postgres",
+        "blid_v2_api_owner",
+        "supabase_admin",
+        true,
+        false,
+        false
+      ]
+    ],
+    "seq": 309,
+    "counts": [
+      6,
+      123,
+      209,
+      6,
+      2,
+      0,
+      0,
+      1,
+      2
+    ]
+  }
+}
