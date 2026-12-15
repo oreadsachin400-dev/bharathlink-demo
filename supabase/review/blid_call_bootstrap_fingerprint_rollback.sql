@@ -1,0 +1,83 @@
+begin;
+create table blid_call_test.enrolment_challenge_candidate(
+nonce text primary key check(nonce ~ '^[A-Za-z0-9_-]{43}$'),
+account_id uuid not null, session_id uuid not null, device_id uuid not null,
+fingerprint text not null check(fingerprint ~ '^[A-Za-z0-9_-]{43}$'),
+issued_at timestamptz not null, expires_at timestamptz not null,
+consumed_at timestamptz, check(expires_at=issued_at+interval '60 seconds'));
+alter table blid_call_test.enrolment_challenge_candidate enable row level security;
+revoke all on blid_call_test.enrolment_challenge_candidate from public,anon,authenticated,service_role,blid_call_runtime;
+create function blid_call_test.consume_enrolment_candidate(n text,u uuid,s uuid,d uuid,f text) returns boolean language plpgsql set search_path='' as $$
+begin
+if not blid_core_v1_test.device_session_live(u,s) then return false; end if;
+update blid_call_test.enrolment_challenge_candidate c set consumed_at=clock_timestamp()
+where c.nonce=n and c.account_id=u and c.session_id=s and c.device_id=d and c.fingerprint=f and c.consumed_at is null and c.issued_at<=clock_timestamp() and c.expires_at>clock_timestamp();
+return found;
+end $$;
+revoke all on function blid_call_test.consume_enrolment_candidate(text,uuid,uuid,uuid,text) from public,anon,authenticated,service_role,blid_call_runtime;
+create table blid_call_test.enrolment_operator_candidate(nonce text primary key references blid_call_test.enrolment_challenge_candidate(nonce),expires_at timestamptz not null,consumed_at timestamptz, approval_id uuid not null unique references blid_core_v1_test.device_approvals(id));
+alter table blid_call_test.enrolment_operator_candidate enable row level security;
+revoke all on blid_call_test.enrolment_operator_candidate from public,anon,authenticated,service_role,blid_call_runtime;
+create function blid_call_test.consume_approved_candidate(n text,u uuid,s uuid,d uuid,f text) returns boolean language plpgsql set search_path='' as $$
+begin
+ perform 1 from blid_call_test.enrolment_operator_candidate a where a.nonce=n and a.consumed_at is null and a.expires_at>clock_timestamp() for update;
+ if not found then return false; end if;
+ if not blid_call_test.consume_enrolment_candidate(n,u,s,d,f) then return false; end if;
+ update blid_call_test.enrolment_operator_candidate set consumed_at=clock_timestamp() where nonce=n;
+ return true;
+end $$;
+revoke all on function blid_call_test.consume_approved_candidate(text,uuid,uuid,uuid,text) from public,anon,authenticated,service_role,blid_call_runtime;
+create table blid_call_test.p256_key_candidate(device uuid primary key, account_id uuid not null references blid_core_v1_test.account_links(account_id), blid uuid not null references blid_core_v1_test.identities(blid), x text not null check(x ~ '^[A-Za-z0-9_-]{43}$'), y text not null check(y ~ '^[A-Za-z0-9_-]{43}$'), fingerprint text not null unique check(fingerprint ~ '^[A-Za-z0-9_-]{43}$'), revoked_at timestamptz, unique(x,y));
+alter table blid_call_test.p256_key_candidate enable row level security;
+revoke all on blid_call_test.p256_key_candidate from public,anon,authenticated,service_role,blid_call_runtime;
+create function blid_call_test.p256_key_guard_candidate() returns trigger language plpgsql set search_path='' as $$
+begin
+if tg_op='DELETE' then raise exception 'terminal registry' using errcode='23514'; end if;
+if tg_op='UPDATE' then
+if (new.device,new.account_id,new.blid,new.x,new.y,new.fingerprint) is distinct from (old.device,old.account_id,old.blid,old.x,old.y,old.fingerprint) or old.revoked_at is not null then raise exception 'immutable registry' using errcode='23514'; end if;
+return new;
+end if;
+if not exists(select from blid_core_v1_test.account_links l join blid_core_v1_test.identity_devices d on d.blid=l.blid where l.account_id=new.account_id and l.blid=new.blid and d.device_token=new.device and d.revoked_at is null) then raise exception 'ownership mismatch' using errcode='23514'; end if;
+return new;
+end $$;
+create trigger key_guard before insert or update or delete on blid_call_test.p256_key_candidate for each row execute function blid_call_test.p256_key_guard_candidate();
+revoke all on function blid_call_test.p256_key_guard_candidate() from public,anon,authenticated,service_role,blid_call_runtime;
+-- Private candidate: only a trusted signature verifier may eventually invoke this.
+-- No grants, no Calling access, no HMAC provisioning.
+create function blid_call_test.finish_bootstrap_candidate(n text,u uuid,s uuid,d uuid,b uuid,f text,x text,y text,a uuid) returns boolean language plpgsql set search_path='' as $$
+begin
+perform pg_advisory_xact_lock(137921,12026);
+if x is null or y is null or f is null or x !~ '^[A-Za-z0-9_-]{43}$' or y !~ '^[A-Za-z0-9_-]{43}$' then return false; end if;
+if f <> translate(rtrim(encode(sha256(convert_to('{"crv":"P-256","kty":"EC","x":"'||x||'","y":"'||y||'"}','UTF8')),'base64'),'='),'+/','-_') then return false; end if;
+if not exists(select from blid_core_v1_test.account_links l where l.account_id=u and l.blid=b) then return false; end if;
+if not exists(select from blid_core_v1_test.device_approvals p where p.id=a and p.blid=b and p.device_token=d and p.operation='BOOTSTRAP' and p.consumed_at is null) then return false; end if;
+begin
+if not exists(select from blid_call_test.enrolment_operator_candidate o where o.nonce=n and o.approval_id=a for update) then return false; end if;
+if not blid_call_test.consume_approved_candidate(n,u,s,d,f) then return false; end if;
+if blid_core_v1_test.apply_device_approval(a) <> 'DEVICE_REGISTERED' then raise exception 'bootstrap denied' using errcode='23514'; end if;
+insert into blid_call_test.p256_key_candidate(device,account_id,blid,fingerprint,x,y) values(d,u,b,f,x,y);
+exception when check_violation or unique_violation or foreign_key_violation then return false;
+end;
+return true;
+end $$;
+revoke all on function blid_call_test.finish_bootstrap_candidate(text,uuid,uuid,uuid,uuid,text,text,text,uuid) from public,anon,authenticated,service_role,blid_call_runtime;
+do $$ declare u uuid:=gen_random_uuid(); s uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); b uuid; n text:=repeat('A',43); f text:=translate(rtrim(encode(sha256(convert_to('{"crv":"P-256","kty":"EC","x":"'||repeat('C',43)||'","y":"'||repeat('D',43)||'"}','UTF8')),'base64'),'='),'+/','-_'); t timestamptz:=clock_timestamp(); begin
+insert into auth.users(id,email_confirmed_at,is_anonymous) values(u,t,false);
+insert into auth.sessions(id,user_id,not_after) values(s,u,t+interval '1 hour');
+insert into auth.refresh_tokens(token,user_id,session_id,revoked) values(gen_random_uuid()::text,u::text,s,false);
+b:=(blid_core_v1_test.register_synthetic('NO_MATCH',gen_random_uuid())->>'blid')::uuid;
+insert into blid_core_v1_test.account_links(account_id,blid) values(u,b);
+insert into blid_core_v1_test.device_approvals(id,blid,device_token,operation,account_evidence,possession_evidence,issued_at,expires_at) values(a,b,d,'BOOTSTRAP',gen_random_uuid(),gen_random_uuid(),t,t+interval '60 seconds');
+insert into blid_call_test.enrolment_challenge_candidate values(n,u,s,d,f,t,t+interval '60 seconds',null);
+if blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,f,repeat('C',43),repeat('D',43),a) then raise exception 'missing approval accepted'; end if;
+insert into blid_call_test.enrolment_operator_candidate values(n,t+interval '60 seconds',null,a);
+if blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,repeat('Z',43),repeat('C',43),repeat('D',43),a) then raise exception 'wrong fingerprint accepted'; end if;
+if blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,f,repeat('C',43),repeat('D',43),gen_random_uuid()) then raise exception 'wrong approval accepted'; end if;
+if blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,f,'invalid',repeat('D',43),a) then raise exception 'invalid coordinate accepted'; end if;
+if exists(select from blid_core_v1_test.identity_devices where device_token=d) or exists(select from blid_core_v1_test.device_approvals where id=a and consumed_at is not null) or exists(select from blid_call_test.enrolment_challenge_candidate where nonce=n and consumed_at is not null) or exists(select from blid_call_test.enrolment_operator_candidate where nonce=n and consumed_at is not null) then raise exception 'partial state'; end if;
+if blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,f,repeat('E',43),repeat('D',43),a) then raise exception 'substituted coordinates accepted'; end if;
+if not blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,f,repeat('C',43),repeat('D',43),a) then raise exception 'valid bootstrap denied'; end if;
+if not exists(select from blid_call_test.p256_key_candidate where device=d and account_id=u and blid=b) then raise exception 'key missing'; end if;
+if blid_call_test.finish_bootstrap_candidate(n,u,s,d,b,f,repeat('C',43),repeat('D',43),a) then raise exception 'replay accepted'; end if;
+end $$;
+select 'PASS' as result,9 as checks; rollback;
