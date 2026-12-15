@@ -9,3 +9,7 @@ if(html.split(registration).length!==2) throw Error('Unexpected notification reg
 const previewHtml=html.replace(registration,"throw new Error('Notifications disabled in isolated identity preview');");
 await writeFile('.review-preview-assets/index.html',previewHtml);
 await writeFile('.review-preview-assets/_headers','/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n');
+
+const diagnostic=await readFile('review/calling-auth-diagnostic.html','utf8');
+if(!diagnostic.includes('https://fsdusofbpwdrdvgexxyw.supabase.co') || diagnostic.includes('lhaiwfdzynssgxmtlytl')) throw Error('Diagnostic TEST host check failed');
+await writeFile('.review-preview-assets/calling-auth-diagnostic.html',diagnostic);
