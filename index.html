@@ -2250,9 +2250,10 @@ const ProfileMedia = {
    ===================================================================== */
 const Supabase = {
   accessToken: null,
+  authEpoch: 0,
   refreshToken: null,
   AUTH_LOCAL_SCOPE_KEY:'bl_last_auth_user_v1',
-  setAccessToken(token) { this.accessToken = token || null; this._authUserCache=null; this._authUserPromise=null; },
+  setAccessToken(token) { this.authEpoch++; this.accessToken = token || null; this._authUserCache=null; this._authUserPromise=null; },
   authSubject(token=this.accessToken){
     try{
       const raw=String(token||''),part=raw.split('.')[1];if(!part)return'';
@@ -2285,6 +2286,7 @@ const Supabase = {
     return changed;
   },
   async refreshAccessToken() {
+    const epoch=this.authEpoch,refresh=this.refreshToken;
     if (!this.refreshToken) throw new Error('Test session expired. Sign in again.');
     const res = await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
@@ -2292,8 +2294,9 @@ const Supabase = {
       body: JSON.stringify({ refresh_token: this.refreshToken })
     });
     const data = await res.json().catch(() => ({}));
+    if(epoch!==this.authEpoch||refresh!==this.refreshToken)throw new Error("Session changed");
     if (!res.ok || !data.access_token) throw new Error(data.error_description || data.msg || data.message || 'Test session expired. Sign in again.');
-    this.accessToken = data.access_token;
+    this.setAccessToken(data.access_token);
     if (data.refresh_token) this.refreshToken = data.refresh_token;
     sessionStorage.setItem('bharathlink.phase1b.test_access_token', this.accessToken);
     sessionStorage.setItem('bharathlink.phase1b.test_refresh_token', this.refreshToken);
@@ -2395,6 +2398,7 @@ const Supabase = {
     return p;
   },
   async currentAuthUser(allowRefresh = true) {
+    const epoch=this.authEpoch;
     if (!this.accessToken) throw new Error('Real Supabase sign-in is required.');
     const now=Date.now();
     if(this._authUserCache && now-this._authUserCache.at<30000)return this._authUserCache.user;
@@ -2406,15 +2410,17 @@ const Supabase = {
           'Authorization': `Bearer ${this.accessToken}`
         }
       });
+      if(epoch!==this.authEpoch)throw new Error('Session changed');
       if (res.status === 401 && allowRefresh && this.refreshToken) {
         await this.refreshAccessToken();
         return this.currentAuthUser(false);
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.id) throw new Error(data.msg || data.message || 'Authenticated user could not be loaded.');
+      if(epoch!==this.authEpoch)throw new Error('Session changed');
       this._authUserCache={user:data,at:Date.now()};
       return data;
-    })().finally(()=>{this._authUserPromise=null;});
+    })().finally(()=>{if(epoch===this.authEpoch)this._authUserPromise=null;});
     return this._authUserPromise;
   },
   async updateMyProfile({ displayName, ageStatus }) {
@@ -2477,8 +2483,40 @@ const Supabase = {
    - AAD binds version, conversation, client message id, sender and recipient device.
    - No plaintext fallback is permitted for backend E2EE messages.
    ===================================================================== */
-const E2EEBackend = {
-  DB:'bharathlink-e2ee-v2', STORE:'keys', _activatePromise:null,
+// The reviewed browser build has no released trust gateway. No runtime override.
+const E2EEBackend = ((gateway) => {
+  const contexts=new WeakMap(),uploads=new Map();
+  function requireGateway(){
+    if(!gateway)throw new Error('E2EE security hold. Keep your existing device keys.');
+    return gateway;
+  }
+  function session(local){
+    const c=contexts.get(local);
+    if(!c||c.token!==Supabase.accessToken||c.epoch!==Supabase.authEpoch||
+       c.user!==local.userId||c.device!==local.deviceId)throw new Error('Session changed');
+    return c.channel;
+  }
+  const pubId=k=>JSON.stringify([k.kty,k.crv,k.x,k.y]);
+  function validateRoster(devices,manifest,local){
+    if(!Array.isArray(devices)||!Array.isArray(manifest)||devices.length!==manifest.length)
+      throw new Error('Incomplete roster');
+    const expected=new Map(manifest.map(d=>[d.device_id,d]));
+    const keys=new Set();
+    let own=false,peer=false;
+    for(const d of devices){
+      const e=expected.get(d.device_id),k=d.public_key_jwk;
+      if(!d.device_id||!d.user_id||!e||e.user_id!==d.user_id||!k||k.d!==undefined||
+         k.kty!=='EC'||k.crv!=='P-256'||!k.x||!k.y||keys.has(pubId(k))||
+         pubId(k)!==pubId(e.public_key_jwk))throw new Error('Invalid roster');
+      expected.delete(d.device_id);
+      keys.add(pubId(k));
+      if(d.device_id===local.deviceId)own=d.user_id===local.userId&&pubId(k)===pubId(local.publicJwk);
+      if(d.user_id!==local.userId)peer=true;
+    }
+    if(expected.size||!own||!peer)throw new Error('Missing participants');
+  }
+  return {
+  DB:'bharathlink-e2ee-v2', STORE:'keys',
   enc:new TextEncoder(), dec:new TextDecoder(),
   b64(v){let s='';for(const b of new Uint8Array(v))s+=String.fromCharCode(b);return btoa(s);},
   unb64(v){const s=atob(v),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a;},
@@ -2487,7 +2525,6 @@ const E2EEBackend = {
   openDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open(this.DB,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(this.STORE))r.result.createObjectStore(this.STORE);};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});},
   slot(userId){return `device:${userId}`;},
   async getLocal(userId){const db=await this.openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(this.STORE,'readonly'),r=tx.objectStore(this.STORE).get(this.slot(userId));r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});},
-  async putLocal(userId,v){const db=await this.openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(this.STORE,'readwrite');tx.objectStore(this.STORE).put(v,this.slot(userId));tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});},
   async rpc(name,body){try{return await Supabase.request(`/rest/v1/rpc/${name}`,{method:'POST',body:JSON.stringify(body)});}catch(ex){const neutral={'Message could not be sent':'Message could not be sent.','Action could not be completed':'Action could not be completed.','Conversation could not be started':'Conversation could not be started.'}[ex?.message];if(neutral)throw new Error(neutral);throw ex;}},
   _pendingEncryptedMedia:new Set(),
   encStoragePath(path){return String(path||'').split('/').map(encodeURIComponent).join('/');},
@@ -2522,22 +2559,49 @@ const E2EEBackend = {
       if(lastErr)console.warn('Encrypted media registry bind pending:',path,lastErr);
     }
   },
+  _localReadiness(local, userId) {
+    if (!local) return { status:'local_key_missing' };
+    if (local.userId !== userId) return { status:'account_mismatch' };
+    if (!local.deviceId || typeof local.deviceId !== 'string')
+      return { status:'local_record_incomplete' };
+    const key=local.privateKey;
+    if (!key || key.type !== 'private' || key.extractable !== false ||
+        key.algorithm?.name !== 'ECDH' || key.algorithm?.namedCurve !== 'P-256')
+      return { status:'local_record_incomplete' };
+    const pub=local.publicJwk;
+    if (!pub || pub.kty !== 'EC' || pub.crv !== 'P-256' ||
+        !pub.x || !pub.y || Object.prototype.hasOwnProperty.call(pub,'d'))
+      return { status:'local_record_incomplete' };
+    return { status:'local_key_present', deviceId:local.deviceId };
+  },
   async activate(){
-    if(this._activatePromise)return this._activatePromise;
-    this._activatePromise=(async()=>{
-      if(!Supabase.accessToken)throw new Error('Sign in first.');
-      const me=await Supabase.currentAuthUser(); let local=await this.getLocal(me.id);
-      if(local&&local.userId===me.id&&local.privateKey&&local.deviceId){
-        const st=await this.rpc('is_my_messaging_device_active',{p_device_id:local.deviceId});
-        if(st===true)return local;
-      }
-      const kp=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
-      const pub=await crypto.subtle.exportKey('jwk',kp.publicKey);
-      const rows=await Supabase.request('/rest/v1/messaging_devices',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({user_id:me.id,device_label:'BharathLink web E2EE v2',public_key_jwk:pub,key_algorithm:'ECDH-P256'})});
-      if(!Array.isArray(rows)||!rows[0]?.id)throw new Error('Device registration failed.');
-      local={userId:me.id,deviceId:rows[0].id,privateKey:kp.privateKey,publicJwk:pub};await this.putLocal(me.id,local);return local;
-    })().finally(()=>{this._activatePromise=null;});
-    return this._activatePromise;
+    requireGateway();
+    const token=Supabase.accessToken,epoch=Supabase.authEpoch;
+    if(!token)throw new Error('Sign in first');
+    const check=()=>{
+      if(token!==Supabase.accessToken||epoch!==Supabase.authEpoch)throw new Error('Session changed');
+    };
+    const user=(await Supabase.currentAuthUser(false)).id;
+    check();
+    if(!user)throw new Error('Missing account');
+    const saved=await this.getLocal(user);
+    check();
+    if(this._localReadiness(saved,user).status!=='local_key_present'||
+       !saved.privateKey.usages.includes('deriveBits'))throw new Error('Existing device key required');
+    const local=Object.freeze({userId:user,deviceId:saved.deviceId,privateKey:saved.privateKey,
+      publicJwk:Object.freeze({...saved.publicJwk})});
+    const channel=await requireGateway().open(token,user,local.deviceId,local.publicJwk);
+    check();
+    // Ephemeral consistency probe only. Never persisted, exported or enrolled.
+    const probe=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+    const pub=await this.importPub(local.publicJwk);
+    const bits=(key,other)=>crypto.subtle.deriveBits({name:'ECDH',public:other},key,256);
+    const [x,y]=await Promise.all([bits(local.privateKey,probe.publicKey),bits(probe.privateKey,pub)]);
+    if(this.b64(x)!==this.b64(y))throw new Error('Device key mismatch');
+    await channel.check();
+    check();
+    contexts.set(local,{user,device:local.deviceId,token,epoch,channel});
+    return local;
   },
   async importPub(jwk){if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||!jwk.x||!jwk.y)throw new Error('Invalid device public key.');return crypto.subtle.importKey('jwk',jwk,{name:'ECDH',namedCurve:'P-256'},false,[]);},
   async deriveWrapKey(myStaticPriv,ephPriv,recipientJwk,header,recipientDeviceId){
@@ -2580,39 +2644,57 @@ const E2EEBackend = {
     if(rows.length!==1)throw new Error(rows.length?'Choose a conversation before sending.':'No backend direct conversation found.');
     return rows[0];
   },
-  _sendConversationCache:new Map(),
-  rememberConversationForSend(conv){
-    if(conv?.conversation_id)this._sendConversationCache.set(conv.conversation_id,{...conv,_cached_at:Date.now()});
-  },
   async conversationForSend(conversationId=null){
     if(!conversationId)return this.backendDirectConversation(null);
-    const cached=this._sendConversationCache.get(conversationId);
-    if(cached&&Date.now()-cached._cached_at<60000)return cached;
     const direct=(await this.directConversations()).find(r=>r.conversation_id===conversationId);
-    if(direct){this.rememberConversationForSend(direct);return direct;}
+    if(direct){return direct;}
     const group=(await this.getMyGroups()).find(r=>r.conversation_id===conversationId);
-    if(group){const conv={conversation_id:group.conversation_id,conversation_type:'group',group_name:group.group_name,my_role:group.my_role};this.rememberConversationForSend(conv);return conv;}
+    if(group){const conv={conversation_id:group.conversation_id,conversation_type:'group',group_name:group.group_name,my_role:group.my_role};return conv;}
     throw new Error('This conversation is not available to the signed-in account.');
   },
-  async forwardDeviceDiagnostic(conversationId){
-    const [local,me,conv]=await Promise.all([this.activate(),Supabase.currentAuthUser(),this.conversationForSend(conversationId)]);
-    const devices=await this.rpc('get_conversation_messaging_devices',{p_conversation_id:conv.conversation_id});
-    const safe=(Array.isArray(devices)?devices:[]).map(d=>({
-      mine:d.user_id===me.id,
-      current:d.device_id===local.deviceId,
-      device_suffix:String(d.device_id||'').slice(-6)
-    }));
-    return {total:safe.length,mine:safe.filter(d=>d.mine).length,peer:safe.filter(d=>!d.mine).length,devices:safe};
+  async forwardDeviceDiagnostic(){throw new Error('Forwarding on security hold');},
+  async beginUpload(cid){
+    const local=await this.activate();
+    const {version,devices,manifest}=await session(local).roster(cid);
+    validateRoster(devices,manifest,local);
+    session(local);
+    return async(path,key,iv)=>{
+      const digest=this.b64(await crypto.subtle.digest("SHA-256",key));
+      session(local);
+      if(!path.startsWith(local.userId+'/'+cid+'/')||uploads.has(path))throw new Error('Upload scope mismatch');
+      if(uploads.size>=128)uploads.delete(uploads.keys().next().value);
+      uploads.set(path,{epoch:Supabase.authEpoch,user:local.userId,device:local.deviceId,
+        version,digest,iv:this.b64(iv),cid});
+    };
   },
   async sendV2(text,conversationId=null,reply=null,meta=null){
     const __t0=performance.now(), __timing={};
-    const [local,me,conv]=await Promise.all([this.activate(),Supabase.currentAuthUser(),this.conversationForSend(conversationId)]);
+    const local=await this.activate(),me={id:local.userId};
+    meta=meta?structuredClone(meta):null;
+    if(!conversationId||reply||meta?.forwarded||meta?.forward_source)
+      throw new Error('Explicit conversation required. History sharing is held.');
+    const conv={conversation_id:conversationId};
     __timing.setup_ms=Math.round(performance.now()-__t0);
     const __td=performance.now();
-    const devices=await this.rpc('get_conversation_messaging_devices',{p_conversation_id:conv.conversation_id});
-    __timing.device_lookup_ms=Math.round(performance.now()-__td);
-    if(!Array.isArray(devices)||!devices.length)throw new Error('No active E2EE devices in this conversation.');
+    const {devices,manifest,version}=await session(local).roster(conversationId);
+    validateRoster(devices,manifest,local);
+    session(local);
     if(!devices.some(d=>d.device_id===local.deviceId))throw new Error('Current device is not active in the conversation.');
+    __timing.device_lookup_ms=Math.round(performance.now()-__td);
+    // Bind each upload to the original session, key and audience exactly once.
+    for(const kind of ['photo','audio','video']){
+      const m=meta?.[kind];
+      if(!m)continue;
+      const ticket=uploads.get(m.storage_path);
+      if(!ticket||ticket.version!==version||ticket.cid!==conversationId||
+         ticket.device!==local.deviceId||ticket.epoch!==Supabase.authEpoch||
+         ticket.user!==local.userId||ticket.iv!==m.iv_b64)
+        throw new Error('Fresh attachment required');
+      const digest=this.b64(await crypto.subtle.digest("SHA-256",this.unb64(m.key_b64)));
+      session(local);
+      if(ticket.digest!==digest||uploads.get(m.storage_path)!==ticket)throw new Error('Stale media');
+      uploads.delete(m.storage_path);
+    }
     const clientMessageId=this.uuid();
     const header={v:2,conversation_id:conv.conversation_id,client_message_id:clientMessageId,sender_user_id:me.id,sender_device_id:local.deviceId};
     const aad=this.enc.encode(this.canon(header));
@@ -2638,7 +2720,7 @@ const E2EEBackend = {
     const isServerDisappearing=serverTtlSec>0;
     let id;
     if(isServerViewOnce||isServerDisappearing){
-      id=await this.rpc('send_protected_encrypted_message_v2',{
+      id=await session(local).send(version,'send_protected_encrypted_message_v2',{
         p_conversation_id:conv.conversation_id,
         p_sender_device_id:local.deviceId,
         p_client_message_id:clientMessageId,
@@ -2649,7 +2731,7 @@ const E2EEBackend = {
         p_view_once:isServerViewOnce
       });
     }else{
-      id=await this.rpc('send_encrypted_message_v2',{
+      id=await session(local).send(version,'send_encrypted_message_v2',{
         p_conversation_id:conv.conversation_id,
         p_sender_device_id:local.deviceId,
         p_client_message_id:clientMessageId,
@@ -2658,43 +2740,18 @@ const E2EEBackend = {
         p_envelopes:envelopes
       });
     }
+    session(local);
     __timing.rpc_send_ms=Math.round(performance.now()-__tr);
     try{await this.bindUploadedEncryptedMedia(meta,id);}catch(ex){console.warn('Encrypted media registry bind error:',ex);}
+    session(local);
     __timing.total_ms=Math.round(performance.now()-__t0);
     return {messageId:id,conversationId:conv.conversation_id,envelopeCount:envelopes.length,timing:__timing};
   },
-  async editV2(message,newText){
-    const local=await this.activate(), me=await Supabase.currentAuthUser();
-    if(!message||message.sender_id!==me.id)throw new Error('Only your own message can be edited.');
-    const createdMs=Date.parse(message.created_at||'');
-    if(!Number.isFinite(createdMs)||Date.now()-createdMs>=24*60*60*1000)throw new Error('Messages can only be edited within 24 hours of sending.');
-    const devices=await this.rpc('get_conversation_messaging_devices',{p_conversation_id:message.conversation_id});
-    if(!Array.isArray(devices)||!devices.length)throw new Error('No active E2EE devices in this conversation.');
-    const header={v:2,conversation_id:message.conversation_id,client_message_id:message.client_message_id,sender_user_id:me.id,sender_device_id:local.deviceId};
-    const rawKey=crypto.getRandomValues(new Uint8Array(32));
-    const msgKey=await crypto.subtle.importKey('raw',rawKey,{name:'AES-GCM'},false,['encrypt']);
-    const msgIv=crypto.getRandomValues(new Uint8Array(12));
-    const attachments=['photo','video','audio','document','location','contact'].reduce((o,k)=>message[k]?{...o,[k]:message[k]}:o,{});
-    const payload=(message.reply||message.forwarded||Object.keys(attachments).length)?`BLMSG1:${JSON.stringify({text:newText,...(message.reply?{reply:{message_id:message.reply.message_id,text:message.reply.text,sender_id:message.reply.sender_id,...(message.reply.media_type?{media_type:message.reply.media_type}:{}),...(message.reply.media_thumb?{media_thumb:message.reply.media_thumb}:{})}}:{}),...(message.forwarded?{forwarded:true}:{}),...attachments})}`:newText;
-    const bodyCt=await crypto.subtle.encrypt({name:'AES-GCM',iv:msgIv,additionalData:this.enc.encode(this.canon(header))},msgKey,this.enc.encode(payload));
-    const envelopes=[];
-    for(const d of devices){
-      const eph=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
-      const ephPub=await crypto.subtle.exportKey('jwk',eph.publicKey);
-      const wrapKey=await this.deriveWrapKey(local.privateKey,eph.privateKey,d.public_key_jwk,header,d.device_id);
-      const wrapIv=crypto.getRandomValues(new Uint8Array(12));
-      const envAad=this.enc.encode(this.canon({...header,recipient_user_id:d.user_id,recipient_device_id:d.device_id}));
-      const wrapped=await crypto.subtle.encrypt({name:'AES-GCM',iv:wrapIv,additionalData:envAad},wrapKey,rawKey);
-      envelopes.push({recipient_user_id:d.user_id,recipient_device_id:d.device_id,ciphertext:this.b64(wrapped),iv:this.b64(wrapIv),eph_pub:ephPub,encryption_version:2});
-    }
-    await this.rpc('edit_my_encrypted_message',{p_message_id:message.message_id,p_sender_device_id:local.deviceId,p_ciphertext:this.b64(bodyCt),p_iv:this.b64(msgIv),p_envelopes:envelopes});
+  async editV2(){
+    throw new Error('Edits held until original audience and revision can be verified');
   },
   async deleteMessage(messageId){return this.rpc('delete_my_message',{p_message_id:messageId});},
-  async consumeViewOnce(messageId){
-    const local=await this.activate();
-    const r=await this.rpc('consume_view_once_message',{p_message_id:messageId,p_device_id:local.deviceId});
-    return (r&&typeof r==='object')?r:{allowed:false,state:'invalid_response'};
-  },
+  async consumeViewOnce(){throw new Error('Protected read on security hold');},
   async archiveConversation(conversationId){return this.rpc('archive_conversation',{p_conversation_id:conversationId});},
   async unarchiveConversation(conversationId){return this.rpc('unarchive_conversation',{p_conversation_id:conversationId});},
   async getConversationArchiveState(conversationId){return this.rpc('get_conversation_archive_state',{p_conversation_id:conversationId});},
@@ -2746,11 +2803,7 @@ const E2EEBackend = {
     return Array.isArray(rows)?rows:[];
   },
   async groupMessageHeads(conversationId,limit=20){
-    const local=await this.activate();
-    const qs=new URLSearchParams({select:'message_id,created_at',limit:String(Math.max(1,Math.min(50,limit||20)))});
-    const path=`/rest/v1/rpc/get_my_encrypted_messages_v2_for_conversation?${qs.toString()}`;
-    const rows=await Supabase.request(path,{method:'POST',body:JSON.stringify({p_device_id:local.deviceId,p_conversation_id:conversationId,p_limit:Math.max(1,Math.min(50,limit||20)),p_before_created_at:null,p_before_message_id:null})});
-    return Array.isArray(rows)?rows:[];
+    return (await this.receiveV2(conversationId,null,true,limit)).map(({message_id,created_at})=>({message_id,created_at}));
   },
   async receiveV2(conversationId, clearCutoff=null, latestOnly=false, latestLimit=50, beforeCursor=null){
     const local=await this.activate();
@@ -2762,14 +2815,27 @@ const E2EEBackend = {
     const pageSize=Math.max(1,Math.min(50,Number(latestLimit)||50));
     const beforeCreatedAt=beforeCursor?.created_at||null;
     const beforeMessageId=beforeCursor?.message_id||null;
-    const batch=await this.rpc('get_my_encrypted_messages_v2_for_conversation',{
+    const channel=session(local);
+    const query={
       p_device_id:local.deviceId,
       p_conversation_id:conversationId,
       p_limit:pageSize,
       p_before_created_at:beforeCreatedAt,
       p_before_message_id:beforeMessageId
-    });
-    let arr=Array.isArray(batch)?batch:[];
+    };
+    const batch=await channel.read(query);
+    session(local);
+    if(!Array.isArray(batch)||batch.length>pageSize)throw new Error('Invalid history page');
+    const ids=new Set(),clients=new Set();
+    for(const r of batch){
+      const pair=JSON.stringify([r.sender_id,r.client_message_id]);
+      if(r.conversation_id!==conversationId||!r.message_id||!r.sender_id||!r.client_message_id||
+         !r.sender_device_id||ids.has(r.message_id)||clients.has(pair))throw new Error('Invalid scope or replay');
+      ids.add(r.message_id);
+      clients.add(pair);
+    }
+    let arr=batch;
+    arr=arr.slice();
     if(clearCutoff){
       const cutoffMs=new Date(clearCutoff).getTime();
       arr=arr.filter(r=>new Date(r.created_at).getTime()>cutoffMs);
@@ -2783,6 +2849,7 @@ const E2EEBackend = {
     });
     const out=[];
     for(const r of (rows||[])){
+      session(local);
       try{
         const header={v:2,conversation_id:r.conversation_id,client_message_id:r.client_message_id,sender_user_id:r.sender_id,sender_device_id:r.sender_device_id};
         const wrapKey=await this.deriveUnwrapKey(local.privateKey,r.sender_public_key_jwk,r.eph_pub,header,local.deviceId);
@@ -2798,175 +2865,12 @@ const E2EEBackend = {
         out.push({...r,text,reply,forwarded,forward_source,photo,video,audio,document,location,contact,album,call,payment_request,payment_response,disappearing,disappearing_control,view_once,decryptOk:true});
       }catch(_){out.push({...r,text:'Unable to decrypt this message',decryptOk:false});}
     }
+    await session(local).verifyPage(query,batch);
+    session(local);
     return out;
   }
-};
-
-/* =====================================================================
-   5D. E2EE V2 DEVICE REGISTRATION TEST (TEST BUILD ONLY)
-   Isolated plumbing test for the V2 backend. It does NOT touch V1
-   messaging: not E2EEBackend, not messaging_devices, not the V1 IndexedDB
-   database 'bharathlink-e2ee-v2'.
-   Exact RPC signature used (no other parameters are ever sent):
-     register_e2ee_v2_device(p_device_id uuid,
-                             p_signing_public_key text,
-                             p_curve25519_public_key text)
-   - Uses the existing authenticated Supabase session. No password, no manual token.
-   - p_curve25519_public_key is a real WebCrypto X25519 public key. If this
-     browser has no X25519 support the test FAILS; it never substitutes P-256.
-   - p_signing_public_key is WebCrypto Ed25519 when supported, otherwise an
-     ECDSA P-256 fallback that is labelled as such.
-   - These are TEMPORARY TEST keys for backend plumbing only. They are not the
-     production identity/prekey keys, and there is no X3DH/PQXDH or Double
-     Ratchet here. Production V2 crypto will come from a vetted library.
-   - Private keys are non-extractable and never leave IndexedDB.
-   - Public keys are sent as base64 of the raw public key bytes.
-   ===================================================================== */
-const E2EEV2DeviceTest = {
-  DB: 'bharathlink-e2ee-v2-device-test', STORE: 'devices', RECORD_VERSION: 2,
-  RPC: 'register_e2ee_v2_device',
-  RPC_PARAMS: Object.freeze(['p_device_id', 'p_signing_public_key', 'p_curve25519_public_key']),
-  result: null, running: false, autoRan: false,
-  b64(buf) { let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); },
-  hex(bytes) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''); },
-  uuid() {
-    if (crypto.randomUUID) return crypto.randomUUID();
-    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-    const x = this.hex(b); return `${x.slice(0,8)}-${x.slice(8,12)}-${x.slice(12,16)}-${x.slice(16,20)}-${x.slice(20)}`;
-  },
-  slot(userId) { return `test-device:${userId}`; },
-  openDb() { return new Promise((resolve, reject) => { const r = indexedDB.open(this.DB, 1);
-    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(this.STORE)) r.result.createObjectStore(this.STORE); };
-    r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }); },
-  async idb(mode, fn) { const db = await this.openDb(); return new Promise((resolve, reject) => {
-    const tx = db.transaction(this.STORE, mode), req = fn(tx.objectStore(this.STORE)); let out = null;
-    if (req) req.onsuccess = () => { out = req.result; };
-    tx.oncomplete = () => { db.close(); resolve(out); }; tx.onerror = () => { db.close(); reject(tx.error); }; }); },
-  getLocal(userId) { return this.idb('readonly', s => s.get(this.slot(userId))); },
-  putLocal(userId, v) { return this.idb('readwrite', s => s.put(v, this.slot(userId))); },
-  delLocal(userId) { return this.idb('readwrite', s => s.delete(this.slot(userId))); },
-
-  assertBrowserSafeKey() {
-    const k = String(CONFIG.SUPABASE_PUBLISHABLE_KEY || '');
-    if (k.startsWith('sb_secret_')) throw new Error('A secret key is configured. Refusing to run.');
-    if (k.startsWith('eyJ')) { try { if (JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role === 'service_role') throw new Error('x'); }
-      catch (_) { throw new Error('Configured key is not a browser-safe publishable key. Refusing to run.'); } }
-  },
-  async generateLocal(userId) {
-    let x;
-    try { x = await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits']); }
-    catch (_) { throw new Error('This browser does not support WebCrypto X25519, so no Curve25519 test key could be made. Update Chrome and try again.'); }
-    let sign, signAlg;
-    try { sign = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']); signAlg = 'Ed25519'; }
-    catch (_) { sign = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']); signAlg = 'ECDSA-P256'; }
-    return { v: this.RECORD_VERSION, userId, deviceId: this.uuid(), createdAt: Date.now(), registeredAt: null, verifiedReturnedId: null,
-      signing: { alg: signAlg, privateKey: sign.privateKey, publicKey: sign.publicKey, rawB64: this.b64(await crypto.subtle.exportKey('raw', sign.publicKey)) },
-      curve25519: { alg: 'X25519', privateKey: x.privateKey, publicKey: x.publicKey, rawB64: this.b64(await crypto.subtle.exportKey('raw', x.publicKey)) } };
-  },
-  signParams(alg) { return alg === 'Ed25519' ? { name: 'Ed25519' } : { name: 'ECDSA', hash: 'SHA-256' }; },
-  async checkLocal(l) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(l.deviceId || '')) throw new Error('Local device ID is not a valid UUID.');
-    if (l.curve25519?.alg !== 'X25519' || atob(l.curve25519.rawB64).length !== 32) throw new Error('Local Curve25519 test key is not a 32-byte X25519 public key.');
-    for (const k of [l.signing?.privateKey, l.curve25519?.privateKey]) {
-      if (!(k instanceof CryptoKey) || k.type !== 'private') throw new Error('A local private key is missing.');
-      if (k.extractable !== false) throw new Error('A local private key is extractable. Refusing to continue.');
-    }
-    const msg = new TextEncoder().encode(`bharathlink-v2-test|${l.deviceId}|${l.curve25519.rawB64}`);
-    const sig = await crypto.subtle.sign(this.signParams(l.signing.alg), l.signing.privateKey, msg);
-    if (!await crypto.subtle.verify(this.signParams(l.signing.alg), l.signing.publicKey, sig, msg)) throw new Error('Local signing key self-check failed.');
-  },
-  buildPayload(l) {
-    const payload = { p_device_id: l.deviceId, p_signing_public_key: l.signing.rawB64, p_curve25519_public_key: l.curve25519.rawB64 };
-    const keys = Object.keys(payload);
-    if (keys.length !== this.RPC_PARAMS.length || !this.RPC_PARAMS.every(k => keys.includes(k))) throw new Error('Payload does not match the exact RPC signature.');
-    for (const v of Object.values(payload)) if (typeof v !== 'string' || !v) throw new Error('Every RPC parameter must be a non-empty string.');
-    if (/"d"\s*:/.test(JSON.stringify(payload))) throw new Error('Refusing to send: payload contains private key material.');
-    return payload;
-  },
-  async callRpc(name, body, allowRefresh = true) {
-    const go = () => fetch(`${CONFIG.SUPABASE_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: Supabase.headers(), body: JSON.stringify(body) });
-    let res = await go();
-    if (res.status === 401 && allowRefresh && Supabase.refreshToken) { await Supabase.refreshAccessToken(); res = await go(); }
-    const text = await res.text(); let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch (_) { data = text; }
-    return { ok: res.ok, status: res.status, data };
-  },
-  extractId(d, depth = 0) {
-    if (depth > 3 || d == null) return null;
-    if (Array.isArray(d)) return this.extractId(d[0], depth + 1);
-    if (typeof d === 'string') return d;
-    if (typeof d === 'object') {
-      const direct = d.device_id || d.id || d.p_device_id;
-      if (typeof direct === 'string') return direct;
-      for (const v of Object.values(d)) { const x = this.extractId(v, depth + 1); if (x) return x; }
-    }
-    return null;
-  },
-  describe(res) {
-    const d = res.data && typeof res.data === 'object' ? res.data : {};
-    return [`HTTP ${res.status}`, d.code, d.message || (typeof res.data === 'string' ? res.data : ''), d.details, d.hint ? `Hint: ${d.hint}` : '']
-      .filter(Boolean).join(' | ');
-  },
-  async run() {
-    if (this.running) return;
-    this.running = true;
-    const r = this.result = { auth: 'pending', keys: 'pending', rpc: 'pending', userId: null, deviceId: null, returnedId: null,
-      signingAlg: null, notes: [], sentParams: [], server: null };
-    this.refresh();
-    try {
-      try {
-        this.assertBrowserSafeKey();
-        if (!Supabase.accessToken) throw new Error('Not signed in. Sign in with the BharathLink login first.');
-        const me = await Supabase.currentAuthUser();
-        r.userId = me.id; r.auth = 'pass';
-      } catch (e) { r.auth = 'fail'; r.notes.push(`Authenticated user: ${e.message}`); return; }
-
-      let local;
-      try {
-        if (!window.isSecureContext || !crypto?.subtle) throw new Error('WebCrypto is unavailable because this page is not a secure context.');
-        local = await this.getLocal(r.userId);
-        if (!local || local.userId !== r.userId || local.v !== this.RECORD_VERSION) {
-          if (local && local.v !== this.RECORD_VERSION) r.notes.push('Replaced an older local test device from the previous test build.');
-          local = await this.generateLocal(r.userId); await this.putLocal(r.userId, local);
-          r.notes.push('Generated a new local test device.');
-        } else r.notes.push('Reused the saved local test device.');
-        await this.checkLocal(local);
-        r.deviceId = local.deviceId; r.signingAlg = local.signing.alg; r.keys = 'pass';
-        if (local.signing.alg !== 'Ed25519') r.notes.push('This browser has no WebCrypto Ed25519, so the signing test key is ECDSA P-256.');
-      } catch (e) { r.keys = 'fail'; r.notes.push(`Local key generation: ${e.message}`); return; }
-
-      try {
-        const payload = this.buildPayload(local);
-        r.sentParams = Object.keys(payload);
-        const res = await this.callRpc(this.RPC, payload);
-        if (res.ok) r.returnedId = this.extractId(res.data);
-        else {
-          r.server = this.describe(res);
-          const dup = res.data && res.data.code === '23505';
-          if (dup && local.verifiedReturnedId && local.verifiedReturnedId.toLowerCase() === local.deviceId.toLowerCase()) {
-            r.returnedId = local.verifiedReturnedId;
-            r.notes.push(`Already registered: an earlier run on this device verified the returned ID (${new Date(local.registeredAt).toLocaleString()}). The server rejected re-registration as a duplicate.`);
-          } else throw new Error(r.server);
-        }
-        if (!r.returnedId) throw new Error('The RPC succeeded but returned no device ID.');
-        if (r.returnedId.toLowerCase() !== local.deviceId.toLowerCase())
-          throw new Error(`Returned device ID ${r.returnedId} does not match the local device ID.`);
-        local.registeredAt = local.registeredAt || Date.now(); local.verifiedReturnedId = r.returnedId;
-        await this.putLocal(r.userId, local);
-        r.rpc = 'pass';
-      } catch (e) { r.rpc = 'fail'; r.notes.push(`V2 device registration RPC: ${e.message}`); }
-    } finally {
-      for (const k of ['auth', 'keys', 'rpc']) if (r[k] === 'pending') r[k] = 'skip';
-      this.running = false; this.refresh();
-    }
-  },
-  async forget() {
-    const me = await Supabase.currentAuthUser();
-    await this.delLocal(me.id);
-    this.result = null; this.refresh();
-  },
-  refresh() { if (Router.current() === '/e2ee-v2-test') App.refresh(); }
-};
+  };
+})(null);
 
 /* =====================================================================
    5E. ENCRYPTED LOCATION SHARING (Phase 1E.17)
@@ -7245,8 +7149,8 @@ const Views = {
         h('p', { class: 'hint' }, 'Open the temporary Supabase test login without erasing your prototype data.'),
         Button(Supabase.accessToken ? 'Manage Phase 1B test session' : 'Phase 1B test login', { variant: 'secondary', onClick: () => Router.go('/test-login') })),
       Section('E2EE V2 device test',
-        h('p', { class: 'hint' }, 'Test build: registers a temporary test device with the V2 backend using your current sign-in. V1 messaging is not changed.'),
-        Button('Open V2 device registration test', { variant: 'secondary', onClick: () => Router.go('/e2ee-v2-test') })),
+        h('p', { class: 'hint' }, 'Device registration is on security hold.'),
+        Button('View device security hold', { variant: 'secondary', onClick: () => Router.go('/e2ee-v2-test') })),
       Section('App Lock & Chat Lock',
         LockSecurity.settingsSection(),
         h('p',{class:'hint'},'This web build uses a local 6-digit PIN. Native Android will later add biometric unlock and Android Keystore-backed protection.')),
@@ -8711,7 +8615,7 @@ const Views = {
         return result;
       }finally{cleanup();}
     };
-    const uploadEncryptedMedia=async(file,kind)=>{if(!file)throw new Error(`Choose a ${kind}.`);if(file.size>50000000)throw new Error(`${kind} is too large. Maximum 50 MB.`);const __u0=performance.now();const __auth0=performance.now();const user=await Supabase.currentAuthUser();const auth_ms=Math.round(performance.now()-__auth0);const __enc0=performance.now();const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,await file.arrayBuffer());const rawKey=await crypto.subtle.exportKey('raw',key);const encrypt_ms=Math.round(performance.now()-__enc0);const path=`${user.id}/${conversationId}/${E2EEBackend.uuid()}.bin`;const __upload0=performance.now();const res=await fetch(`${CONFIG.SUPABASE_URL}/storage/v1/object/encrypted-media/${path}`,{method:'POST',headers:Supabase.headers({'Content-Type':'application/octet-stream','x-upsert':'false'}),body:cipher});const upload_ms=Math.round(performance.now()-__upload0);if(!res.ok){let detail='';try{detail=(await res.json()).message||'';}catch(_){}throw new Error(detail||`Encrypted ${kind} upload failed (${res.status}).`);}await E2EEBackend.registerUploadedEncryptedMedia(path,conversationId);const result={storage_path:path,key_b64:E2EEBackend.b64(rawKey),iv_b64:E2EEBackend.b64(iv),name:file.name||kind,type:file.type||(kind==='video'?'video/mp4':'audio/mpeg'),size:file.size,storage_version:1};Object.defineProperty(result,'__senderDiag',{value:{auth_ms,encrypt_ms,upload_ms,media_total_ms:Math.round(performance.now()-__u0)},enumerable:false});return result;};
+    const uploadEncryptedMedia=async(file,kind)=>{const stage=await E2EEBackend.beginUpload(conversationId);if(!file)throw new Error(`Choose a ${kind}.`);if(file.size>50000000)throw new Error(`${kind} is too large. Maximum 50 MB.`);const __u0=performance.now();const __auth0=performance.now();const user=await Supabase.currentAuthUser();const auth_ms=Math.round(performance.now()-__auth0);const __enc0=performance.now();const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,await file.arrayBuffer());const rawKey=await crypto.subtle.exportKey('raw',key);const encrypt_ms=Math.round(performance.now()-__enc0);const path=`${user.id}/${conversationId}/${E2EEBackend.uuid()}.bin`;const __upload0=performance.now();const res=await fetch(`${CONFIG.SUPABASE_URL}/storage/v1/object/encrypted-media/${path}`,{method:'POST',headers:Supabase.headers({'Content-Type':'application/octet-stream','x-upsert':'false'}),body:cipher});const upload_ms=Math.round(performance.now()-__upload0);if(!res.ok){let detail='';try{detail=(await res.json()).message||'';}catch(_){}throw new Error(detail||`Encrypted ${kind} upload failed (${res.status}).`);}await stage(path,rawKey,iv);await E2EEBackend.registerUploadedEncryptedMedia(path,conversationId);const result={storage_path:path,key_b64:E2EEBackend.b64(rawKey),iv_b64:E2EEBackend.b64(iv),name:file.name||kind,type:file.type||(kind==='video'?'video/mp4':'audio/mpeg'),size:file.size,storage_version:1};Object.defineProperty(result,'__senderDiag',{value:{auth_ms,encrypt_ms,upload_ms,media_total_ms:Math.round(performance.now()-__u0)},enumerable:false});return result;};
     const readDoc=async file=>{if(!file)throw new Error('Choose a document.');if(file.size>2000000)throw new Error('Document is too large for this build. Maximum 2 MB.');const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error('Could not read document.'));r.readAsDataURL(file);});return {data,name:file.name||'document',type:file.type||'application/octet-stream',size:file.size};};
     const mediaInput=h('input',{type:'file',accept:'image/*,video/*',multiple:true,style:'display:none'}),audioInput=h('input',{type:'file',accept:'audio/*',multiple:true,style:'display:none'}),docInput=h('input',{type:'file',accept:'.pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain',multiple:true,style:'display:none'});
     const prepareAttachment=async(kind,file)=>{let meta={};if(kind==='photo'){status.replaceChildren(Notice('info','Compressing, encrypting & uploading photo…'));meta.photo=await preparePhoto(file);}else if(kind==='video'){if(!String(file.type||'').startsWith('video/'))throw new Error('Choose a video.');status.replaceChildren(Notice('info','Encrypting & uploading video…'));meta.video=await uploadEncryptedMedia(file,'video');}else if(kind==='audio'){const ok=String(file.type||'').startsWith('audio/')||/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(file.name||'');if(!ok)throw new Error('Choose an audio/music file.');status.replaceChildren(Notice('info','Encrypting & uploading audio…'));meta.audio=await uploadEncryptedMedia(file,'audio');}else{status.replaceChildren(Notice('info','Preparing document…'));meta.document=await readDoc(file);}return meta;};
@@ -8817,7 +8721,7 @@ const Views = {
       for(const url of mediaUrls.values())try{URL.revokeObjectURL(url);}catch(_){}
       mediaUrls.clear();
     });
-    setTimeout(async()=>{try{const groups=await E2EEBackend.getMyGroups();group=groups.find(g=>g.conversation_id===conversationId)||null;if(group)E2EEBackend.rememberConversationForSend({conversation_id:group.conversation_id,conversation_type:'group',group_name:group.group_name,my_role:group.my_role});const n=node.querySelector('#group-chat-name');if(n)n.textContent=group?.group_name||'Encrypted group';if(groupHeadAvatar){groupHeadAvatar.replaceChildren(Avatar(group?.group_name||'Group'));}await loadGroupMembersForMentions().catch(()=>{});await render();lastHeadSig=headSig(currentRows.slice(-1));loadPinnedMeta().catch(()=>{});if(localStorage.getItem(`bl_group_show_starred_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_starred_${conversationId}`);setTimeout(()=>showGroupStarred(),80);}if(localStorage.getItem(`bl_group_show_pinned_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_pinned_${conversationId}`);setTimeout(()=>showGroupPinned(),180);}if(localStorage.getItem(`bl_group_show_mentions_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_mentions_${conversationId}`);setTimeout(()=>showMyMentions(),220);}if(localStorage.getItem(`bl_group_show_notifications_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_notifications_${conversationId}`);setTimeout(()=>showGroupNotificationSettings(),240);}}catch(ex){err.textContent=ex.message||'Could not open group chat.';}},0);return node;
+    setTimeout(async()=>{try{const groups=await E2EEBackend.getMyGroups();group=groups.find(g=>g.conversation_id===conversationId)||null;const n=node.querySelector('#group-chat-name');if(n)n.textContent=group?.group_name||'Encrypted group';if(groupHeadAvatar){groupHeadAvatar.replaceChildren(Avatar(group?.group_name||'Group'));}await loadGroupMembersForMentions().catch(()=>{});await render();lastHeadSig=headSig(currentRows.slice(-1));loadPinnedMeta().catch(()=>{});if(localStorage.getItem(`bl_group_show_starred_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_starred_${conversationId}`);setTimeout(()=>showGroupStarred(),80);}if(localStorage.getItem(`bl_group_show_pinned_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_pinned_${conversationId}`);setTimeout(()=>showGroupPinned(),180);}if(localStorage.getItem(`bl_group_show_mentions_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_mentions_${conversationId}`);setTimeout(()=>showMyMentions(),220);}if(localStorage.getItem(`bl_group_show_notifications_${conversationId}`)==='1'){localStorage.removeItem(`bl_group_show_notifications_${conversationId}`);setTimeout(()=>showGroupNotificationSettings(),240);}}catch(ex){err.textContent=ex.message||'Could not open group chat.';}},0);return node;
   },
 
   chatsNew() {
@@ -9670,38 +9574,7 @@ const Views = {
         if(paintOnly){
           received=allRows;
         }else if(latestFetch){
-          // V27 hot path: reuse device material validated during the current open-chat session.
-          const __v7local=await E2EEBackend.getLocal(currentUserId);
-          if(!__v7local||!__v7local.deviceId||!__v7local.privateKey){
-            throw new Error('Local device credentials missing.');
-          }
-          const __v7fetch0=performance.now();
-          __v18StageSet('rpc');__v22RpcAt=performance.now();__v22RpcDoneAt=0;__v22Show();
-          let __v7raw=await E2EEBackend.rpc('get_my_encrypted_messages_v2_for_conversation',{
-            p_device_id:__v7local.deviceId,p_conversation_id:bound.conversation_id,p_limit:5,p_before_created_at:null,p_before_message_id:null
-          });
-          __v7raw=Array.isArray(__v7raw)?__v7raw:[];
-          const __v7fetchMs=performance.now()-__v7fetch0;
-          __v22RpcDoneAt=performance.now();__v22Show();__v18StageSet('decrypt');
-          const __v7dec0=performance.now();
-          const __v7out=[];
-          for(const r of __v7raw){
-            try{
-              const header={v:2,conversation_id:r.conversation_id,client_message_id:r.client_message_id,sender_user_id:r.sender_id,sender_device_id:r.sender_device_id};
-              const wrapKey=await E2EEBackend.deriveUnwrapKey(__v7local.privateKey,r.sender_public_key_jwk,r.eph_pub,header,__v7local.deviceId);
-              const envAad=E2EEBackend.enc.encode(E2EEBackend.canon({...header,recipient_user_id:__v7local.userId,recipient_device_id:__v7local.deviceId}));
-              const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:E2EEBackend.unb64(r.wrap_iv),additionalData:envAad},wrapKey,E2EEBackend.unb64(r.wrapped_key));
-              const msgKey=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt']);
-              const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:E2EEBackend.unb64(r.message_iv),additionalData:E2EEBackend.enc.encode(E2EEBackend.canon(header))},msgKey,E2EEBackend.unb64(r.message_ciphertext));
-              const decoded=E2EEBackend.dec.decode(pt);
-              let text=decoded,reply=null,forwarded=false,forward_source=null,photo=null,video=null,audio=null,document=null,location=null,contact=null,album=null,call=null,payment_request=null,payment_response=null,disappearing=null,disappearing_control=null,view_once=null;
-              if(decoded.startsWith('BLMSG1:')){try{const payload=JSON.parse(decoded.slice(7));text=String(payload?.text??'');reply=payload?.reply||null;forwarded=payload?.forwarded===true;forward_source=payload?.forward_source||null;photo=payload?.photo||null;video=payload?.video||null;audio=payload?.audio||null;document=payload?.document||null;location=LocationShare.sanitize(payload?.location);contact=ContactShare.sanitize(payload?.contact);album=payload?.album||null;call=payload?.call||null;payment_request=payload?.payment_request||null;payment_response=payload?.payment_response||null;disappearing=payload?.disappearing||null;disappearing_control=payload?.disappearing_control||null;view_once=payload?.view_once||null;}catch(_){}}
-              __v7out.push({...r,text,reply,forwarded,forward_source,photo,video,audio,document,location,contact,album,call,payment_request,payment_response,disappearing,disappearing_control,view_once,decryptOk:true});
-            }catch(_){__v7out.push({...r,text:'Unable to decrypt this message',decryptOk:false});}
-          }
-          const __v7decMs=performance.now()-__v7dec0;
-          received=__v7out.sort((a,b)=>{const ta=new Date(a.created_at).getTime(),tb=new Date(b.created_at).getTime();return ta!==tb?ta-tb:String(a.message_id).localeCompare(String(b.message_id));}).filter(m=>m.conversation_id===bound.conversation_id && (!cutoffMs || new Date(m.created_at).getTime()>cutoffMs));
-          diagState.rxBreak=`RPC ${__v7fetchMs.toFixed(0)}ms | decrypt ${__v7decMs.toFixed(0)}ms | rows ${received.length}`;paintDiag();
+          received=await E2EEBackend.receiveV2(bound.conversation_id,clearCutoff,true,5);
         }else{
           received=(await E2EEBackend.receiveV2(bound.conversation_id,clearCutoff,true,50)).filter(m=>m.conversation_id===bound.conversation_id && (!cutoffMs || new Date(m.created_at).getTime()>cutoffMs));
           directHasOlder=received.length>=50;
@@ -10295,7 +10168,7 @@ const Views = {
     const photoBtn=h('button',{type:'button',class:'btn btn--ghost',style:'padding:8px 10px;flex:0 0 auto',title:'Send encrypted photo','aria-label':'Send encrypted photo',onClick:()=>photoInput.click()},'📷');
     const videoInput=h('input',{type:'file',accept:'video/*',multiple:true,style:'display:none'});
     const audioInput=h('input',{type:'file',accept:'audio/*',style:'display:none'});
-    const uploadEncryptedMedia=async(file,kind)=>{
+    const uploadEncryptedMedia=async(file,kind)=>{const stage=await E2EEBackend.beginUpload(conversationId);
       if(!file)throw new Error(`Choose a ${kind}.`);
       if(file.size>50000000)throw new Error(`${kind} is too large. Maximum 50 MB.`);
       if(!bound)bound=await E2EEBackend.backendDirectConversation(conversationId);
@@ -10308,7 +10181,7 @@ const Views = {
       const path=`${me.id}/${bound.conversation_id}/${E2EEBackend.uuid()}.bin`;
       const res=await fetch(`${CONFIG.SUPABASE_URL}/storage/v1/object/encrypted-media/${path}`,{method:'POST',headers:Supabase.headers({'Content-Type':'application/octet-stream','x-upsert':'false'}),body:cipher});
       if(!res.ok){let detail='';try{detail=(await res.json()).message||'';}catch(_){}throw new Error(detail||`Encrypted ${kind} upload failed (${res.status}).`);}
-      await E2EEBackend.registerUploadedEncryptedMedia(path,bound.conversation_id);
+      await stage(path,rawKey,iv);await E2EEBackend.registerUploadedEncryptedMedia(path,bound.conversation_id);
       return {storage_path:path,key_b64:E2EEBackend.b64(rawKey),iv_b64:E2EEBackend.b64(iv),name:file.name||kind,type:file.type||(kind==='video'?'video/mp4':'audio/mpeg'),size:file.size,storage_version:1};
     };
 
@@ -12247,38 +12120,8 @@ const Views = {
 
   /* ----- E2EE V2 device registration test (test build only) ----- */
   e2eeV2Test() {
-    const T = E2EEV2DeviceTest, r = T.result;
-    if (!r && !T.running && !T.autoRan) { T.autoRan = true; setTimeout(() => T.run(), 0); }
-    const badge = st => st === 'pass' ? ToneBadge('verified', 'PASS') : st === 'fail' ? ToneBadge('failed', 'FAIL')
-      : st === 'pending' ? ToneBadge('pending', 'Running\u2026') : st === 'skip' ? ToneBadge('none', 'Skipped') : ToneBadge('none', 'Not run');
-    const overall = !r ? null : T.running ? 'pending' : (r.auth === 'pass' && r.keys === 'pass' && r.rpc === 'pass' ? 'pass' : 'fail');
-    const details = r ? [
-      r.userId ? KvRow('User ID', r.userId) : null,
-      r.returnedId ? KvRow('Returned device ID', r.returnedId) : null,
-      KvRow('Curve25519 test key', 'X25519 (WebCrypto, test only)'),
-      r.signingAlg ? KvRow('Signing test key', r.signingAlg === 'Ed25519' ? 'Ed25519 (WebCrypto, test only)' : 'ECDSA P-256 (WebCrypto fallback, test only)') : null,
-      r.sentParams.length ? KvRow('Parameters sent', r.sentParams.join(', ')) : null,
-      r.server ? KvRow('Server response', r.server) : null
-    ] : [];
-    return Screen({ title: 'E2EE V2 device test', back: '/identity', nav: 'identity', children: [
-      Notice('dev', [h('strong', null, 'Test build only. '),
-        'Checks your current sign-in, local key generation and the V2 device registration RPC. These are temporary WebCrypto test keys for backend plumbing only, not production V2 keys, and there is no Double Ratchet here. Private keys never leave this device. V1 messaging is not changed.']),
-      h('dl', { class: 'kv paycard section', 'aria-live': 'polite' },
-        KvRow('Authenticated user', badge(r?.auth)),
-        KvRow('Local key generation', badge(r?.keys)),
-        KvRow('V2 device registration RPC', badge(r?.rpc)),
-        KvRow('Device ID', r?.deviceId || '\u2014'),
-        KvRow('Overall', badge(overall))),
-      r && (details.some(Boolean) || r.notes.length) ? Section('Details',
-        h('dl', { class: 'kv paycard' }, details),
-        r.notes.length ? h('div', { class: 'stack section' }, r.notes.map(n => h('p', { class: 'hint' }, n))) : null) : null,
-      h('div', { class: 'btn-row section' },
-        Button(T.running ? 'Running\u2026' : 'Run test again', { disabled: T.running, onClick: () => T.run() }),
-        Button('Forget local test device', { variant: 'ghost', disabled: T.running || !r?.deviceId, onClick: async () => {
-          if (!window.confirm('Delete the local test device and its test keys from this browser? Its server registration stays until revoked.')) return;
-          try { await T.forget(); Toast.show('Local test device deleted.'); } catch (e) { Toast.show(e.message || 'Could not delete the local test device.'); }
-        } }))
-    ] });
+    return Screen({title:'Device security',back:'/identity',nav:'identity',children:[
+      Notice('info','Device registration is on security hold. Existing keys are unchanged.')]});
   },
 
   notFound(back) {
