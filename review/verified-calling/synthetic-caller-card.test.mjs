@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {renderSyntheticCaller as render} from './synthetic-caller-card.mjs';
+const id='12345678-1234-4234-8234-123456789abc',now=100000;
+const evidence={origin:'SYNTHETIC_TEST_ONLY',telecom_verified:false,identity_verified:false,status:'AUTHENTICATED',source:'SIMULATED_IN_APP',authority:'CURRENT',expires:200,organisation:'<img onerror=alert(1)>'};
+const root={children:[],ownerDocument:{createElement:tag=>({tag,textContent:''})},replaceChildren(){this.children=[]},append(e){this.children.push(e)}};
+const run=(e=evidence,req=id,expected=id)=>render(root,e,req,expected,now);
+assert.equal(run(),'AUTHENTICATED_TEST');
+assert.ok(root.children.some(e=>e.textContent.includes('<img onerror=alert(1)>')));
+assert.equal(run(evidence,'wrong'),'UNVERIFIED');
+assert.equal(run({...evidence,expires:100}),'UNVERIFIED');
+assert.equal(run({...evidence,status:'REVOKED'}),'REVOKED');
+assert.equal(run(null),'UNVERIFIED');
+assert.equal(run({...evidence,identity_verified:true}),'UNVERIFIED');
+assert.equal(run({...evidence,telecom_verified:true}),'UNVERIFIED');
+assert.equal(run({...evidence,origin:'REAL'}),'UNVERIFIED');
+assert.equal(run({...evidence,authority:'EXPIRED'}),'UNVERIFIED');
+assert.equal(run({...evidence,source:'PSTN'}),'UNVERIFIED');
+console.log('11 assertions passed');
