@@ -19,3 +19,5 @@ jobs:
       - run: node --version && node review/verified-calling/enrolment-proof.test.mjs && node review/verified-calling/enrolment-verifier-adapter.test.mjs
 
       - run: node review/verified-calling/calling-p256-verifier.test.mjs
+
+      - run: node review/verified-calling/atomic-bootstrap-adapter.test.mjs
