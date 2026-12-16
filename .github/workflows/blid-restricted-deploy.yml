@@ -35,11 +35,11 @@ jobs:
             cp "review/blid-integration-023/identity-only/$f" "$RUNNER_TEMP/blid-assets/$f"
           done
           printf '%s\n' '{"name":"bharathlink-blid-identity-review","compatibility_date":"2026-12-12","workers_dev":true,"preview_urls":false,"assets":{"directory":"./blid-assets"}}' > "$RUNNER_TEMP/blid-wrangler.json"
-      - name: Upload candidate version only (no activation)
+      - name: Activate exact approved TEST candidate
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_BLID_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx --yes wrangler@4.54.0 versions upload --config "$RUNNER_TEMP/blid-wrangler.json"
+          npx --yes wrangler@4.54.0 versions deploy 922f1507-9ba7-4e7d-8bfd-024cab2c9a80@100% --yes --config "$RUNNER_TEMP/blid-wrangler.json"
