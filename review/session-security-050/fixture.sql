@@ -50,4 +50,31 @@ DELETE FROM auth.sessions;
 IF blid_app_gate_v1.session_valid() OR blid_app_gate_v1.strict_candidate() THEN RAISE EXCEPTION 'FAIL deleted session'; END IF;
 RAISE NOTICE 'PASS expected comparison: deleted session';
 END $$;
+-- Test the exact candidate and rollback files, not a reimplementation.
+INSERT INTO auth.sessions VALUES ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',now()+interval '1 hour',null);
+UPDATE auth.refresh_tokens SET revoked=false;
+\ir candidate.sql
+DO $
+DECLARE base jsonb := jsonb_build_object('sub','00000000-0000-4000-8000-000000000001','session_id','00000000-0000-4000-8000-000000000002','role','authenticated','aud','authenticated','iss','https://fsdusofbpwdrdvgexxyw.supabase.co/auth/v1','is_anonymous',false,'exp',extract(epoch from now()+interval '1 hour')); c record;
+BEGIN
+FOR c IN SELECT * FROM (VALUES ('valid','{}'::jsonb,true),('expired','{"exp":0}'::jsonb,false),('issuer','{"iss":"wrong"}'::jsonb,false),('audience','{"aud":"wrong"}'::jsonb,false),('anonymous','{"is_anonymous":true}'::jsonb,false),('wrong account','{"sub":"00000000-0000-4000-8000-000000000003"}'::jsonb,false),('missing session','{"session_id":"missing"}'::jsonb,false),('wrong role','{"role":"anon"}'::jsonb,false),('malformed expiry','{"exp":"bad"}'::jsonb,false)) v(label,patch,expected)
+LOOP
+PERFORM set_config('request.jwt.claims',(base||c.patch)::text,true);
+IF blid_app_gate_v1.session_valid() IS DISTINCT FROM c.expected THEN RAISE EXCEPTION 'candidate FAIL %',c.label; END IF;
+RAISE NOTICE 'candidate PASS %',c.label;
+END LOOP;
+PERFORM set_config('request.jwt.claims',base::text,true);
+UPDATE auth.sessions SET oauth_client_id='00000000-0000-4000-8000-000000000004';
+IF blid_app_gate_v1.session_valid() THEN RAISE EXCEPTION 'candidate FAIL OAuth'; END IF;
+RAISE NOTICE 'candidate PASS OAuth';
+UPDATE auth.sessions SET oauth_client_id=null;
+UPDATE auth.refresh_tokens SET revoked=true;
+IF blid_app_gate_v1.session_valid() THEN RAISE EXCEPTION 'candidate FAIL revoked'; END IF;
+RAISE NOTICE 'candidate PASS revoked';
+END $;
+\ir rollback.sql
+DO $ BEGIN
+IF NOT blid_app_gate_v1.session_valid() THEN RAISE EXCEPTION 'rollback FAIL'; END IF;
+RAISE NOTICE 'rollback PASS original behavior restored';
+END $;
 ROLLBACK;
