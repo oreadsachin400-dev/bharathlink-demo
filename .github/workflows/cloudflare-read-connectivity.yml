@@ -1,0 +1,35 @@
+name: Cloudflare read-only token connectivity (NO DEPLOY)
+on:
+  push:
+    branches: [review/cloudflare-read-connectivity-20261216]
+    paths: ['.github/workflows/cloudflare-read-connectivity.yml']
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify token without printing credentials or response
+        env:
+          CF_READ_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, json, sys
+          token = os.environ.get("CF_READ_TOKEN", "")
+          if not token:
+              sys.exit("BLOCKED: secret unavailable")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          try:
+              req = urllib.request.Request("https://api.cloudflare.com/client/v4/user/tokens/verify", headers={"Authorization": "Bearer " + token}, method="GET")
+              with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
+                  data = json.loads(response.read(65536))
+              if data.get("success") is True and data.get("result", {}).get("status") == "active":
+                  print("PASS: Cloudflare user token active; worker resource access not tested")
+              else:
+                  sys.exit("FAIL: token not confirmed active")
+          except Exception:
+              sys.exit("FAIL: token verification request unsuccessful")
+          PY
