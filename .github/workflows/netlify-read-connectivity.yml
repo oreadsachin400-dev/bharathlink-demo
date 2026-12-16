@@ -1,0 +1,28 @@
+name: Netlify TEST read connectivity
+on:
+  push:
+    branches: [review/netlify-read-connectivity-20261216]
+    paths: ['.github/workflows/netlify-read-connectivity.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: netlify-test-restricted
+    steps:
+      - name: Verify TEST site metadata only
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        shell: bash
+        run: |
+          set -eu
+          test -n "$NETLIFY_AUTH_TOKEN"
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          curl --fail --silent --show-error --max-time 30 --request GET \
+            --header "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
+            --output "$response" \
+            https://api.netlify.com/api/v1/sites/405cf479-1511-4234-a04c-85a9ad531981
+          jq -e '.id == "405cf479-1511-4234-a04c-85a9ad531981" and .name == "bharathlink-20-test"' "$response" >/dev/null
+          echo "PASS: TEST site metadata identity confirmed; no deployment requested."
