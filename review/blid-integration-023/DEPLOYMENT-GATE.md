@@ -1,0 +1,5 @@
+# BL-INTEGRATION-20261216-028 — deployment HOLD
+Prior task 027: commit c9e5c94c5ae4d1b5c71e486aa8fb3bebfc232d96, run 49803139703, job 153440216124. Actual logs confirm six mocked lifecycle PASS. No live auth or browser claim.
+Readiness inspection at same commit: wrangler.json targets ./cloudflare-test-readonly, preview_urls false. Review assets reside in review/blid-integration-023. Preview configuration review/preview/wrangler.jsonc absent (404). Review JS pins existing TEST hostname and TEST API; CSP limits connection to TEST API. Existing internal send_bharatmail mutation remains reachable in copied UI.
+HOLD: do not deploy or replace existing checkpoint. Prepare a dedicated identity-only review asset set, remove mail mutation from that copy, confirm exact approved TEST origin and restricted deployment authorization, verify static asset paths and module loading. No production, database or original DEMO changes. Full DEMO integration, protected messaging compatibility, real TEST session and Android acceptance remain pending.
+Next action: prepare isolated identity-only deployment candidate without changing current checkpoint.
