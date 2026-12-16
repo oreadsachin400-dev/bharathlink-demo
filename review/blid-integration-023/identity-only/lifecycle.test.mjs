@@ -9,7 +9,7 @@ function el(id){if(!ids.has(id))ids.set(id,{textContent:'',value:'',hidden:false
 let account=0, requests=[], fail=false, hold=null;
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const status={schema_version:1,environment:'TEST',identity_state:'NOT_ISSUED',blid:null,person_verified:false};
-const ctx={renderProfile,location:{protocol:'https:',hostname:'bharathlink-20-test.oreadsachin400.workers.dev',port:''},document:{getElementById:el,querySelector:()=>el('example')},window:{addEventListener(){}},crypto:webcrypto,TextEncoder,AbortSignal,setTimeout:()=>1,clearTimeout(){},fetch:async(url,opt)=>{
+const ctx={renderProfile,location:{protocol:'https:',hostname:'bharathlink-blid-identity-review.oreadsachin400.workers.dev',port:''},document:{getElementById:el,querySelector:()=>el('example')},window:{addEventListener(){}},crypto:webcrypto,TextEncoder,AbortSignal,setTimeout:()=>1,clearTimeout(){},fetch:async(url,opt)=>{
  const path=new URL(url).pathname;requests.push(path);
  assert.equal(new URL(url).hostname,'fsdusofbpwdrdvgexxyw.supabase.co');
  let data;
