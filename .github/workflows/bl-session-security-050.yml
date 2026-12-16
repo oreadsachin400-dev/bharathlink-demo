@@ -27,3 +27,11 @@ jobs:
         env:
           PGPASSWORD: synthetic-ci-only
         run: psql -X -h 127.0.0.1 -U postgres -d session_fixture -v ON_ERROR_STOP=1 -f review/session-security-050/fixture.sql
+  diagnostic:
+    if: github.ref == 'refs/heads/review/bl-session-security-20261216-050'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node review/session-security-050/logout-diagnostic.test.mjs
