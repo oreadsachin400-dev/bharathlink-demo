@@ -42,4 +42,4 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx --yes wrangler@4.54.0 versions upload --config "$RUNNER_TEMP/blid-wrangler.json"
+          npx --yes wrangler@4.54.0 versions deploy fefb66d7-ac13-4900-98c1-8cc0078874c0@100% --yes --config "$RUNNER_TEMP/blid-wrangler.json"
