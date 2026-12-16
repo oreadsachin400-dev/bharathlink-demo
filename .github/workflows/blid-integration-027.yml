@@ -16,4 +16,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Mocked login lifecycle (no live network)
-        run: node review/blid-integration-023/lifecycle.test.mjs
+        run: node review/blid-integration-023/identity-only/lifecycle.test.mjs
