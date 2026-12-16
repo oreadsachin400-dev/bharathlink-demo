@@ -1,0 +1,41 @@
+name: BLID restricted TEST deployment
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/review/blid-integration-20261216-023'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify isolated candidate
+        run: |
+          node review/blid-integration-023/identity-only/lifecycle.test.mjs
+          grep -F "const HOST='bharathlink-blid-identity-review.oreadsachin400.workers.dev';" review/blid-integration-023/identity-only/checkpoint-v6.js
+          ! grep -E 'send_bharatmail|list_my_bharatmail' review/blid-integration-023/identity-only/checkpoint-v6.js
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment: cloudflare-blid-restricted
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Stage only approved public assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/blid-assets"
+          for f in index.html checkpoint-v6.js identity.mjs profile.mjs checkpoint-v2.css; do
+            cp "review/blid-integration-023/identity-only/$f" "$RUNNER_TEMP/blid-assets/$f"
+          done
+          printf '%s\n' '{"name":"bharathlink-blid-identity-review","compatibility_date":"2026-12-12","workers_dev":true,"preview_urls":false,"assets":{"directory":"./blid-assets"}}' > "$RUNNER_TEMP/blid-wrangler.json"
+      - name: Deploy dedicated worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_BLID_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx --yes wrangler@4.54.0 deploy --config "$RUNNER_TEMP/blid-wrangler.json"
