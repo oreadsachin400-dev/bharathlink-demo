@@ -1,6 +1,9 @@
 name: BLID restricted TEST deployment
 on:
   workflow_dispatch:
+  push:
+    branches: [review/blid-integration-20261216-023]
+    paths: ['.github/workflows/blid-restricted-deploy.yml']
 permissions:
   contents: read
 jobs:
@@ -17,6 +20,7 @@ jobs:
           grep -F "const HOST='bharathlink-blid-identity-review.oreadsachin400.workers.dev';" review/blid-integration-023/identity-only/checkpoint-v6.js
           ! grep -E 'send_bharatmail|list_my_bharatmail' review/blid-integration-023/identity-only/checkpoint-v6.js
   deploy:
+    if: github.ref == 'refs/heads/review/blid-integration-20261216-023'
     needs: prepare
     runs-on: ubuntu-latest
     environment: cloudflare-blid-restricted
