@@ -1,0 +1,19 @@
+name: BLID isolated lifecycle
+on:
+  push:
+    branches: [review/blid-integration-20261216-023]
+    paths:
+      - 'review/blid-integration-023/**'
+      - '.github/workflows/blid-integration-027.yml'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Mocked login lifecycle (no live network)
+        run: node review/blid-integration-023/lifecycle.test.mjs
