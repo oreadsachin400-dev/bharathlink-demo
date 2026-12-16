@@ -1,6 +1,6 @@
 import {renderProfile} from './profile.mjs';
 (()=>{'use strict';
-const HOST='bharathlink-20-test.oreadsachin400.workers.dev';
+const HOST='bharathlink-blid-identity-review.oreadsachin400.workers.dev';
 const API='https://fsdusofbpwdrdvgexxyw.supabase.co';
 const KEY='sb_publishable_BMNUqIpIRRyjF2vutvi__w_3BGQQQ7Z';
 const $=id=>document.getElementById(id);const permitted=location.protocol==='https:'&&location.hostname===HOST&&location.port==='';
