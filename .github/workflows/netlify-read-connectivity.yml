@@ -1,4 +1,4 @@
-name: Netlify TEST read connectivity
+name: Netlify TEST credit and visibility check
 on:
   push:
     branches: [review/netlify-read-connectivity-20261216]
@@ -11,26 +11,61 @@ jobs:
     timeout-minutes: 5
     environment: netlify-test-restricted
     steps:
-      - name: Verify TEST site metadata only
+      - name: Check free credit and private access evidence (GET only)
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         shell: bash
         run: |
           set -eu
-          test -n "$NETLIFY_AUTH_TOKEN"
-          response=$(mktemp)
-          trap 'rm -f "$response"' EXIT
-          curl --fail --silent --show-error --max-time 30 --request GET \
-            --header "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
-            --output "$response" \
-            https://api.netlify.com/api/v1/sites/405cf479-1511-4234-a04c-85a9ad531981
-          jq -e '.id == "405cf479-1511-4234-a04c-85a9ad531981" and .name == "bharathlink-20-test"' "$response" >/dev/null
-          echo "PASS: TEST site metadata identity confirmed; no deployment requested."
-
-          # GET metadata only. Report plan and access categories, never identities or credentials.
-          account=$(jq -er '.account_id | select(test("^[a-zA-Z0-9_-]+$"))' "$response")
-          jq -c '{existing_site:true,protect_context:(.password_context // "unset"),visitor_access:(.visitor_access // {} | if type=="object" then keys else type end),has_password:(.password!=null),has_sso:(.sso_login!=null),repo_linked:(.build_settings.repo_url!=null)}' "$response"
-          curl -fsS --max-time 30 --output "$response" --header "Authorization: Bearer $NETLIFY_AUTH_TOKEN" "https://api.netlify.com/api/v1/accounts/$account"
-          jq -c '{type_name, type_slug, free:.is_free, paid_addons:(.paid_addons|length),payment_method_present:(.payment_method_id!=null),autorefresh:.auto_recharge_enabled,usage_keys:(keys|map(select(test("credit|billing|plan|usage|recharge"))))}' "$response"
-          curl -fsS --max-time 30 --output "$response" --header "Authorization: Bearer $NETLIFY_AUTH_TOKEN" "https://api.netlify.com/api/v1/sites?per_page=100"
-          jq -c --arg a "$account" '[.[]|select(.account_id==$a and (.name|test("bharathlink";"i")))|{name,protected:(.password!=null),context:.password_context}]' "$response"
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          client=urllib.request.build_opener(NoRedirect)
+          def read(path):
+              request=urllib.request.Request('https://api.netlify.com/api/v1/'+path,
+                  headers={'Authorization':'Bearer '+os.environ['NETLIFY_AUTH_TOKEN'],'Accept':'application/json'},method='GET')
+              with client.open(request,timeout=20) as r:
+                  return json.load(r)
+          site=read('sites/405cf479-1511-4234-a04c-85a9ad531981')
+          assert site['name']=='bharathlink-20-test'
+          team=site['account_id']
+          assert re.fullmatch('[a-zA-Z0-9_-]+',team)
+          path='accounts/'+team
+          account=read(path)
+          assert account['id']==team
+          def report(**fields):print(json.dumps(fields,sort_keys=True))
+          free=account.get('type_slug')=='credit-free'
+          report(credit_free=free,private_plan_scope='team owner only' if free else 'unverified',
+                 effective_preview_restriction='unverified',deployment='HOLD')
+          counts={'plan_credits','included_credits','credits_remaining','remaining_credits','credits_used','used_credits',
+                  'total_credits','available_credits','consumed_credits','credits_consumed','credits_available',
+                  'balance_credits','credits_balance','credit_balance','credits_limit','credit_limit','credits',
+                  'current_usage_credits','total_credits_used','total_credits_consumed','credits_spent'}
+          def numeric(obj):
+              if not isinstance(obj,dict):return {}
+              out={k:v for k,v in obj.items() if k in counts and type(v) in (int,float)}
+              for k in ('plan_credits','credits','usage','credit_usage','summary','current_period','billing_details','data'):
+                  sub=obj.get(k)
+                  if isinstance(sub,dict):
+                      out.update({k+'.'+n:v for n,v in numeric(sub).items()})
+                      if 'credit' in k:
+                          out.update({k+'.'+n:v for n,v in sub.items() if n in ('used','remaining','balance','available','included','limit','total','consumed') and type(v) in (int,float)})
+              return out
+          def flag(k):
+              v=account.get(k)
+              return v if type(v)==bool else 'unknown'
+          report(account_credit_fields=numeric(account),auto_recharge=flag('auto_recharge_enabled'),
+              exceeded=flag('usages_exceeded'),no_payment_method=account.get('payment_method_id','unknown') is None,
+              paid_addons=len(account['paid_addons']) if isinstance(account.get('paid_addons'),list) else 'unknown')
+          for key in ('current_usage_period_start','next_usage_period_start'):
+              value=account.get(key)
+              if isinstance(value,str) and re.match(r'^\d{4}-\d\d-\d\d',value):report(**{key:value[:10]})
+          # Optional read only. Unsupported usage responses are never interpreted as zero usage.
+          try:
+              usage=read(path+'/billing/usage')
+              report(billing_usage_credit_fields=numeric(usage))
+          except urllib.error.HTTPError as exc:report(billing_usage_http=exc.code)
+          except (ValueError,TimeoutError,urllib.error.URLError):report(billing_usage='unavailable')
+          print('PASS read-only check completed. No deployment. Missing fields remain unknown.')
+          PY
