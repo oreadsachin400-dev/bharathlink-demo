@@ -41,20 +41,50 @@ def denied(url,marker):
                    dest.hostname in ('app.netlify.com','api.netlify.com','auth.netlify.com') and
                    re.search('login|authorize|auth|sso|access',dest.path.lower()))
             assert login or (code in (401,403) and ('netlify' in r.headers.get('Server','').lower() or r.headers.get('x-nf-request-id'))), 'No conclusive Netlify access denial'
+def identity(obj,did):
+    assert re.fullmatch('[a-f0-9]{24}',did) and did!=published
+    assert obj['id']==did and obj['site_id']==sid
+    assert obj.get('published_at') is None
+    assert 'draft' not in obj or obj['draft'] is True
+    assert obj.get('context') in (None,'draft','deploy-preview','dev')
+
+def metadata(did):
+    obj=api('deploys/'+did)
+    print('GET deploy',did,'state',obj.get('state'),'context',obj.get('context'),
+          'draft',obj.get('draft','omitted'),'publication', 'missing' if 'published_at' not in obj else ('none' if obj['published_at'] is None else 'published'))
+    identity(obj,did)
+    # An absent flag is never a positive signal. Require independent preview
+    # classification with explicit null publication in that case.
+    if 'draft' not in obj:
+        assert obj.get('context') in ('draft','deploy-preview') and 'published_at' in obj, 'Draft status inconclusive'
+    assert live()['id']==sid
+    return obj
+
+def inspect_previous():
+    from datetime import datetime, timezone
+    # Failed job 154640423217 returned the marker ID at 20:23:01 UTC,
+    # before uploading its random content. Never modify that deployment.
+    when=datetime(2026,12,17,20,23,1,tzinfo=timezone.utc)
+    recent=api('sites/'+sid+'/deploys?per_page=100')
+    hits=[r['id'] for r in recent if r['id']!=published and
+          abs((datetime.fromisoformat(r['created_at'].replace('Z','+00:00'))-when).total_seconds())<=10]
+    print('Published ID verified',published,'prior marker time matches',len(hits))
+    assert len(hits)==1, 'Prior marker attribution ambiguous'
+    old=metadata(hits[0])
+    assert old['state'] in ('preparing','prepared','uploading','error','failed','canceled','cancelled'), 'Review unexpected prior marker state'
+
 def draft(data,marker):
     assert live()['id']==sid
     digest=hashlib.sha1(data).hexdigest()
     d=api('sites/'+sid+'/deploys',{'draft':True,'files':{'/index.html':digest}},'POST')
     did=d['id']
     assert re.fullmatch('[a-f0-9]{24}',did) and did!=published
-    def validate(obj):
-        assert obj['id']==did and obj['site_id']==sid and obj['draft'] is True and not obj.get('published_at')
-    validate(d)
+    identity(d,did)
+    metadata(did)
     assert set(d['required'])<={digest}
     if d['required']: api('deploys/'+did+'/files/index.html',data,'PUT')
     for _ in range(25):
-        d=api('deploys/'+did)
-        validate(d)
+        d=metadata(did)
         if d['state']=='ready': break
         assert d['state'] not in ('error','failed')
         time.sleep(2)
@@ -70,6 +100,7 @@ if __name__=='__main__':
     html=Path('index.html').read_bytes()
     assert hashlib.sha256(html).hexdigest()==expected
     sid=live()['id']
+    inspect_previous()
     marker=secrets.token_hex(32).encode()
     draft(marker,marker)
     candidate=draft(html,marker)

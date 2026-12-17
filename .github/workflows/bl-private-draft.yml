@@ -24,7 +24,7 @@ jobs:
         run: |
           curl --proto '=https' --max-time 40 -fsS https://lighthearted-cranachan-fa6511.netlify.app/ -o source.html
           node build.mjs source.html index.html
-      - name: Marker gate then draft only and recheck anonymous denial
+      - name: Verify prior marker and published ID before guarded draft retry
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: python3 -I -u draft.py
