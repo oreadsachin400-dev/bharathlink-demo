@@ -1,0 +1,31 @@
+name: BLID 227 public signing compatibility
+on:
+  push:
+    branches: ['review/bl-kyc-session-20261217-212']
+    paths: ['.github/workflows/kyc227-jwks.yml']
+permissions:
+  contents: read
+jobs:
+  public-jwks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          url='https://fsdusofbpwdrdvgexxyw.supabase.co/auth/v1/.well-known/jwks.json'
+          with urllib.request.urlopen(url,timeout=15) as r:
+              assert r.geturl()==url
+              data=json.loads(r.read(65537))
+          keys=data['keys']
+          assert isinstance(keys,list)
+          print('Public signing key count:',len(keys))
+          for k in keys:
+              print('Algorithm:',k.get('alg'),'Type:',k.get('kty'),'Curve:',k.get('crv'))
+          if not keys:
+              print('HOLD: no public asymmetric signing keys advertised')
+          elif all(k.get('alg')=='ES256' and k.get('kty')=='EC' and k.get('crv')=='P-256' for k in keys):
+              print('COMPATIBLE: advertised public keys match ES256 prototype; active token and rotation still unverified')
+          else:
+              print('HOLD: advertised key policy differs from prototype')
+          PY
