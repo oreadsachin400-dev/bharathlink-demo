@@ -1,0 +1,20 @@
+name: BLID 195 isolated registration
+on:
+  push:
+    branches: ['review/bl-kyc-20261217-195']
+    paths: ['tests/kyc195/**','.github/workflows/kyc195.yml']
+permissions:
+  contents: read
+jobs:
+  registration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/kyc195"
+          source "$RUNNER_TEMP/kyc195/bin/activate"
+          python -m pip install --only-binary=:all: 'psycopg[binary]==3.2.12' cryptography==46.0.5
+          bash tests/kyc195/run.sh
