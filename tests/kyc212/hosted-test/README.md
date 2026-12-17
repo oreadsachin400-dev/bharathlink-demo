@@ -1,0 +1,7 @@
+# TEST identity access
+
+Applied once to BharathLink-20-TEST only. Do not replay fixture setup.sql or import test keys. Source is pinned in the migration. The private functions are inactive outside the database owner boundary. No API grant, session or evidence was provisioned. The existing profile RPC remains unchanged.
+
+The hosted adapter binds claims to the server request context and checks live Auth rows instead of mock tables. The Python disposable issuer cannot be connected directly. It expects fixture roles, an external policy snapshot, and a separate bearer. Never inject claims from client JSON, supply an arbitrary subject, or run the raw ledger functions manually.
+
+Activation requires an authenticated gateway that validates the original signed session and binds the server-only bearer to that session. The independent verifier must authenticate the challenge, subject and decision under a separately controlled trust anchor. The subject must use the same stable namespace as existing evidence. Reject missing, expired, replayed or uncertain evidence. Do not grant these invoker functions or write privileges to API roles. Verify positive authorization and contention under the actual restricted principals before issuance. No provider or production verification claimed.
