@@ -27,8 +27,18 @@ jobs:
                   headers={'Authorization':'Bearer '+os.environ['NETLIFY_AUTH_TOKEN'],'Accept':'application/json'},method='GET')
               with client.open(request,timeout=20) as r:
                   return json.load(r)
-          site=read('sites/405cf479-1511-4234-a04c-85a9ad531981')
-          assert site['name']=='bharathlink-20-test'
+          name='lighthearted-cranachan-fa6511'
+          domain=name+'.netlify.app'
+          site=read('sites/'+domain)
+          assert site['name']==name and site['ssl_url']=='https://'+domain
+          sid=site['id']
+          assert re.fullmatch('[a-f0-9-]{36}',sid)
+          def safe(value,pattern):
+              return value if isinstance(value,str) and re.fullmatch(pattern,value) else None
+          print('target',domain,'published',safe((site.get('published_deploy') or {}).get('id'),'[a-f0-9]{24}'))
+          for d in read('sites/'+sid+'/deploys?per_page=10'):
+              assert d['site_id']==sid
+              print('history',safe(d.get('id'),'[a-f0-9]{24}'),safe(d.get('created_at'),'[0-9.:TZ+-]+'),safe(d.get('state'),'[a-z_]+'),safe(d.get('context'),'[a-z_-]+'),safe(d.get('commit_ref'),'[a-f0-9]{40}'))
           team=site['account_id']
           assert re.fullmatch('[a-zA-Z0-9_-]+',team)
           path='accounts/'+team
