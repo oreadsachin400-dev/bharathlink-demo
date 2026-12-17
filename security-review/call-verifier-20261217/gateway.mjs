@@ -5,8 +5,14 @@ export function createReviewGateway({verifySession,loadChallenge,withRestrictedT
   return async function finish({bearer,nonce,signature}) {
     if(typeof bearer!=='string'||!bearer.length||bearer.length>16384||
        typeof nonce!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(nonce)) return false;
-    const claims=await verifySession(bearer);
-    if(!claims||claims.role!=='authenticated'||claims.is_anonymous!==false) return false;
+    if(!(signature instanceof Uint8Array)||signature.length!==64) return false;
+    const proof=signature.slice();
+    let claims;
+    try { claims=await verifySession(bearer); } catch { return false; }
+    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    if(!claims||claims.role!=='authenticated'||claims.is_anonymous!==false||
+       typeof claims.sub!=='string'||!uuid.test(claims.sub)||
+       typeof claims.session_id!=='string'||!uuid.test(claims.session_id)) return false;
     // Challenge and public key must be loaded from authoritative server state.
     const record=await loadChallenge(nonce,claims.sub,claims.session_id);
     if(!record) return false;
@@ -14,8 +20,7 @@ export function createReviewGateway({verifySession,loadChallenge,withRestrictedT
     const jwk=Object.freeze({...record.publicKey});
     if(c.nonce!==nonce||c.account!==claims.sub||c.session!==claims.session_id||
        !Number.isSafeInteger(record.expiresAt)||record.expiresAt<=Date.now()) return false;
-    if(!(signature instanceof Uint8Array)||signature.length!==64) return false;
-    if(!await verifyCallingProof(c,jwk,signature.slice())) return false;
+    if(!await verifyCallingProof(c,jwk,proof)) return false;
     // The database must independently recheck live session, expiry, approval,
     // fingerprint and atomically consume the challenge. No grants are made here.
     return withRestrictedTransaction(async db=>{
