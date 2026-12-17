@@ -34,4 +34,20 @@ await run('wrong nonce',{request:{...input,nonce:randomBytes(32).toString('base6
 await run('invalid signature',{request:{...input,signature:new Uint8Array(64)}});
 await run('wrong database role',{role:'postgres'});
 await run('database denial',{ok:false,writes:1});
-console.log('12/12 PASS (mock dependencies only)');
+let lookups=0;
+const denied=async verifier=>{
+ const gateway=createReviewGateway({verifySession:verifier,loadChallenge:async()=>{lookups++;throw Error('unexpected lookup');},withRestrictedTransaction:async()=>{throw Error('unexpected transaction');}});
+ assert.equal(await gateway(input),false);
+ assert.equal(lookups,0);
+};
+await denied(async()=>{throw Error('verifier unavailable');});
+console.log('PASS unavailable verifier');
+await denied(async()=>({...claims,sub:'invalid'}));
+console.log('PASS malformed account');
+await denied(async()=>({...claims,session_id:undefined}));
+console.log('PASS missing session');
+await denied(async()=>({...claims,session_id:'invalid'}));
+console.log('PASS malformed session');
+await denied(async()=>({...claims,sub:null}));
+console.log('PASS missing account');
+console.log('17/17 PASS (mock dependencies only)');
