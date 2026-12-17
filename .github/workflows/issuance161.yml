@@ -1,0 +1,21 @@
+name: 161A policy-bound issuance
+on:
+  push:
+    branches: ['review/bl-codex-20261217-161-identity']
+    paths: ['tests/kyc212/issuance161*.py','.github/workflows/issuance161.yml']
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/kyc236"
+          source "$RUNNER_TEMP/kyc236/bin/activate"
+          python -m pip install --only-binary=:all: 'psycopg[binary]==3.2.12' 'PyJWT==2.10.1' 'cryptography==46.0.3' 'cffi==2.0.0' 'pycparser==2.23'
+          sed 's@python -u integration_test.py@python -u ../kyc212/issuance161_test.py@' tests/kyc195/run.sh > tests/kyc195/run236.sh
+          bash tests/kyc195/run236.sh
