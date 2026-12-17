@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createChallengeLoader} from './challenge-loader.mjs';
+import {callingFingerprint} from './fingerprint.mjs';
+import {randomUUID,randomBytes} from 'node:crypto';
+const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+const publicKey=await crypto.subtle.exportKey('jwk',keys.publicKey);
+const t=1700000000000;
+const row={nonce:randomBytes(32).toString('base64url'),account:randomUUID(),session:randomUUID(),device:randomUUID(),blid:randomUUID(),approval:randomUUID(),fingerprint:await callingFingerprint(publicKey),issuedAt:t-1000,expiresAt:t+59000,approvalExpiresAt:t+30000,approved:true,consumed:false,publicKey};
+const args=[row.nonce,row.account,row.session];
+const load=async patch=>createChallengeLoader(async()=>({...row,...patch}),()=>t)(...args);
+const valid=await load({});
+assert.equal(valid.context.account,row.account);assert.equal(valid.expiresAt,t+30000);assert.ok(Object.isFrozen(valid.context));
+for(const patch of [{account:randomUUID()},{session:randomUUID()},{nonce:'A'.repeat(43)},{approved:false},{consumed:true},{expiresAt:t},{approvalExpiresAt:t},{issuedAt:t+1},{fingerprint:'A'.repeat(43)},{publicKey:{...publicKey,d:'private'}},{device:'bad'},{approvalExpiresAt:NaN}])assert.equal(await load(patch),null);
+assert.equal(await createChallengeLoader(async()=>{throw Error('unavailable')},()=>t)(...args),null);
+assert.equal(await createChallengeLoader(async()=>null,()=>t)(...args),null);
+assert.equal(await createChallengeLoader(async()=>{throw Error('must not read')},()=>t)('bad',row.account,row.session),null);
+console.log('PASS challenge loader: 16 scenarios');
