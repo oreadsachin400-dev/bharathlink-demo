@@ -26,3 +26,11 @@ jobs:
             https://api.netlify.com/api/v1/sites/405cf479-1511-4234-a04c-85a9ad531981
           jq -e '.id == "405cf479-1511-4234-a04c-85a9ad531981" and .name == "bharathlink-20-test"' "$response" >/dev/null
           echo "PASS: TEST site metadata identity confirmed; no deployment requested."
+
+          # GET metadata only. Report plan and access categories, never identities or credentials.
+          account=$(jq -er '.account_id | select(test("^[a-zA-Z0-9_-]+$"))' "$response")
+          jq -c '{existing_site:true,protect_context:(.password_context // "unset"),visitor_access:(.visitor_access // {} | if type=="object" then keys else type end),has_password:(.password!=null),has_sso:(.sso_login!=null),repo_linked:(.build_settings.repo_url!=null)}' "$response"
+          curl -fsS --max-time 30 --output "$response" --header "Authorization: Bearer $NETLIFY_AUTH_TOKEN" "https://api.netlify.com/api/v1/accounts/$account"
+          jq -c '{type_name, type_slug, free:.is_free, paid_addons:(.paid_addons|length),payment_method_present:(.payment_method_id!=null),autorefresh:.auto_recharge_enabled,usage_keys:(keys|map(select(test("credit|billing|plan|usage|recharge"))))}' "$response"
+          curl -fsS --max-time 30 --output "$response" --header "Authorization: Bearer $NETLIFY_AUTH_TOKEN" "https://api.netlify.com/api/v1/sites?per_page=100"
+          jq -c --arg a "$account" '[.[]|select(.account_id==$a and (.name|test("bharathlink";"i")))|{name,protected:(.password!=null),context:.password_context}]' "$response"
