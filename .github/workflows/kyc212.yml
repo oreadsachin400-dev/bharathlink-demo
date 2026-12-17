@@ -1,0 +1,21 @@
+name: BLID 212 session authority
+on:
+  push:
+    branches: ['review/bl-kyc-session-20261217-212']
+    paths: ['tests/kyc212/**','.github/workflows/kyc212.yml']
+permissions:
+  contents: read
+jobs:
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/kyc212"
+          source "$RUNNER_TEMP/kyc212/bin/activate"
+          python -m pip install --only-binary=:all: 'psycopg[binary]==3.2.12'
+          sed 's@python -u integration_test.py@python -u ../kyc212/check.py@' tests/kyc195/run.sh > tests/kyc195/run212.sh
+          bash tests/kyc195/run212.sh
