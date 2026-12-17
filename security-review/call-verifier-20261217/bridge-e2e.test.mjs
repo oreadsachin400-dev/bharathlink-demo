@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
+import {webcrypto,randomUUID,randomBytes} from 'node:crypto';
+import {createSessionAdapter} from './session-adapter.mjs';
+import {createReviewGateway} from './gateway.mjs';
+import {callingFingerprint} from './fingerprint.mjs';
+import {transcript} from './signature.mjs';
+const child=spawn(process.env.PYTHON||'python',['-u',fileURLToPath(new URL('./bridge-fixture.py',import.meta.url))],{stdio:['pipe','pipe','inherit']});
+const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+const watchdog=setTimeout(()=>{child.kill();process.exitCode=1;},15000);
+try{
+ const next=async()=>{const r=await lines.next();if(r.done)throw Error('fixture closed');return JSON.parse(r.value);};
+ const fixture=await next();
+ const verifySession=createSessionAdapter(async bearer=>{child.stdin.write(JSON.stringify({bearer})+'\n');return next();});
+ const s=webcrypto.subtle;
+ const kp=await s.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+ const publicKey=await s.exportKey('jwk',kp.publicKey);
+ const context={account:fixture.account,session:fixture.session,device:randomUUID(),blid:randomUUID(),approval:randomUUID(),nonce:randomBytes(32).toString('base64url'),fingerprint:await callingFingerprint(publicKey,s)};
+ const signature=new Uint8Array(await s.sign({name:'ECDSA',hash:'SHA-256'},kp.privateKey,transcript(context)));
+ let writes=0,lookups=0;
+ const gateway=createReviewGateway({verifySession,loadChallenge:async(n,a,sid)=>{lookups++;return n===context.nonce&&a===context.account&&sid===context.session?{context,publicKey,expiresAt:Date.now()+10000}:null;},withRestrictedTransaction:async fn=>fn({query:async(sql,args)=>{if(sql==='select current_user as role')return {rows:[{role:'blid_bootstrap_verifier_candidate'}]};assert.equal(sql,'select blid_call_test.finish_bootstrap_candidate($1,$2,$3,$4,$5,$6,$7,$8,$9) as ok');assert.deepEqual(args,[context.nonce,context.account,context.session,context.device,context.blid,context.fingerprint,publicKey.x,publicKey.y,context.approval]);writes++;return {rows:[{ok:true}]};}})});
+ const input={bearer:fixture.token,nonce:context.nonce,signature};
+ assert.equal(await gateway(input),true);assert.equal(writes,1);console.log('PASS signed JWT through Python and JS');
+ assert.equal(await gateway({...input,bearer:'invalid.jwt.token'}),false);assert.equal(lookups,1);assert.equal(writes,1);console.log('PASS invalid JWT denied before lookup');
+ assert.equal(await gateway({...input,signature:new Uint8Array(64)}),false);assert.equal(writes,1);console.log('PASS invalid device signature denied');
+ assert.equal(await gateway({...input,nonce:randomBytes(32).toString('base64url')}),false);assert.equal(writes,1);console.log('PASS wrong challenge denied');
+ console.log('4/4 PASS (real synthetic JWT and device signature; mock database)');
+}finally{clearTimeout(watchdog);child.stdin.end();await lines.return?.();child.kill();}
