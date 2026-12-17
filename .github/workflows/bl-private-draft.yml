@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: review/private-draft
-      - name: Reproduce the exact reviewed HTML without credentials
+      - name: Reproduce the byte-pinned Android profile correction
         run: |
           curl --proto '=https' --max-time 40 -fsS https://lighthearted-cranachan-fa6511.netlify.app/ -o source.html
           node build.mjs source.html index.html
