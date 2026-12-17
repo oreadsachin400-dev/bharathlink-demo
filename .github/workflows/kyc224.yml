@@ -1,0 +1,20 @@
+name: BLID 224 signature verification
+on:
+  push:
+    branches: ['review/bl-kyc-session-20261217-212']
+    paths: ['tests/kyc212/signature*.py','.github/workflows/kyc224.yml']
+permissions:
+  contents: read
+jobs:
+  signature:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/kyc224"
+          source "$RUNNER_TEMP/kyc224/bin/activate"
+          python -m pip install --only-binary=:all: 'PyJWT==2.10.1' 'cryptography==46.0.3' 'cffi==2.0.0' 'pycparser==2.23'
+          python -u tests/kyc212/signature_test.py
