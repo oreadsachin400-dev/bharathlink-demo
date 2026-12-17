@@ -205,7 +205,36 @@ edit('    this._bumpSessionEpoch();\n    this.setAccessToken(data.access_token);
      '    await this.bindPreviewOwner(data,epochAtStart);\n    if(epochAtStart!==this._sessionEpoch)throw this._sessionChangedError();\n    this._bumpSessionEpoch();\n    this.setAccessToken(data.access_token);');
 edit("Button('Switch account',","Button('Sign out of this TEST account',");
 edit("h('label', { for: 'test-email' }, 'Email')","h('label', { for: 'test-email' }, 'Email · Use only your designated TEST account on this preview')");
+// Replace only the legacy direct registration path. Existing IndexedDB slots stay intact.
+const area=source.indexOf('const E2EEBackend = {');
+const between=(a,b,value)=>{
+ const i=source.indexOf(a,area),j=source.indexOf(b,i+1);
+ assert(i>area&&j>i&&j-i<3600,a);
+ edit(source.slice(i,j),value);
+};
+between('  async activate(){','  async importPub(',fs.readFileSync('enrollment.inc','utf8'));
+between("    const activateBtn=Button('Activate this browser as an E2EE device'",'    const hero=',`
+    const result=h('div',{'aria-live':'polite'});
+    const inspect=Button('Check E2EE enrollment',{onClick:async()=>{
+      inspect.disabled=true;result.textContent='Checking…';
+      try{
+        const check=E2EEBackend.enrollmentFence();
+        const info=await E2EEBackend.inspectEnrollment();check();
+        if(result.isConnected)result.textContent=info;
+      }catch{result.textContent='Enrollment unavailable. No device changes made.'}
+      finally{inspect.disabled=false}
+    }});
+    const refreshBtn=Button('Refresh device list',{variant:'secondary',onClick:renderRows});
+
+`);
+between('    const currentWeb=Section(', '    const qrNote=',`    const currentWeb=Section('Secure messaging enrollment',
+      h('p',null,'Only an independently approved device may exchange encrypted messages. This check does not create keys or register a device.'),
+      h('div',{class:'btn-row'},inspect,refreshBtn),result);
+`);
+edit('No E2EE device is registered for this account yet. Activate this browser below.',
+     'No registered E2EE device. Check enrollment below.');
+edit("Button('Activate E2EE on this browser'", "Button('Check registered E2EE device'");
+assert(!source.includes("'/rest/v1/messaging_devices',{method:'POST'"));
 source=repin(fs.readFileSync(process.argv[2],"utf8"),source);
 fs.writeFileSync(process.argv[3],source);
 console.log('PASS exact Netlify source, TEST backend only, inline script parses');
-
