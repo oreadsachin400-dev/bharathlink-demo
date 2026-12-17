@@ -28,6 +28,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
     role:'authenticated',aud:'authenticated',session_id:id(),is_anonymous:false,exp:Math.floor(Date.now()/1000)+150})), 'test'].join('.');
 
    const {Identity,App}=window.unit;
+   await S.bindPreviewOwner({user:{id:uid},access_token:token()},S._sessionEpoch);
    S.setAccessToken(token());
    const wait=()=>new Promise(r=>setTimeout(r,40));
    let row={user_id:uid,account_id:acc,messaging_id:'alice.test',bharatmail_address:'alice@example.invalid',age_status:'unknown'};

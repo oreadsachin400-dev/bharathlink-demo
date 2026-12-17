@@ -171,6 +171,40 @@ edit("  onboardIds() {",`  onboardIds() {
     }`);
 assert(!source.includes('lhaiwfdzynssgxmtlytl'));
 new Script(source.split('<script>')[1].split('</script>')[0]);
+// This unpublished preview keeps one authenticated owner for its lifetime.
+const ownerStart=source.indexOf('  isolateLocalStateForAuthenticatedUser(){');
+const ownerEnd=source.indexOf('  async refreshAccessToken()',ownerStart);
+assert(ownerStart>0&&ownerEnd>ownerStart);
+edit(source.slice(ownerStart,ownerEnd),`  checkPreviewOwner(token){
+    const uid=this.authSubject(token);
+    if(!uid||localStorage.getItem(this.AUTH_LOCAL_SCOPE_KEY)!==uid)
+      throw Error('This preview is reserved for another TEST account. Use a separate private preview.');
+  },
+  async bindPreviewOwner(data,epoch){
+    const uid=this.authSubject(data.access_token);
+    if(!uid||data.user?.id!==uid||!navigator.locks)throw Error('Cannot safely isolate this TEST account.');
+    await navigator.locks.request('bl-test-preview-owner',()=>{
+      if(epoch!==this._sessionEpoch)throw this._sessionChangedError();
+      if(localStorage.getItem(this.AUTH_LOCAL_SCOPE_KEY)===null){
+        const saved=JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY)||'null');
+        if(!saved||saved.account||saved.profile||saved.ids||saved.mail?.messages?.length||
+           Object.keys(saved.messaging?.conversations||{}).length||this.accessToken||this.hasTrustedSession())
+          throw Error('Existing local data has no confirmed owner. Use a separate private preview.');
+        localStorage.setItem(this.AUTH_LOCAL_SCOPE_KEY,uid);
+      }
+      this.checkPreviewOwner(data.access_token);
+    });
+  },
+  isolateLocalStateForAuthenticatedUser(){
+    this.checkPreviewOwner(this.accessToken);
+    return false;
+  },
+`);
+edit('  setAccessToken(token) {','  setAccessToken(token) {if(token)this.checkPreviewOwner(token);');
+edit('    this._bumpSessionEpoch();\n    this.setAccessToken(data.access_token);',
+     '    await this.bindPreviewOwner(data,epochAtStart);\n    if(epochAtStart!==this._sessionEpoch)throw this._sessionChangedError();\n    this._bumpSessionEpoch();\n    this.setAccessToken(data.access_token);');
+edit("Button('Switch account',","Button('Sign out of this TEST account',");
+edit("h('label', { for: 'test-email' }, 'Email')","h('label', { for: 'test-email' }, 'Email · Use only your designated TEST account on this preview')");
 source=repin(fs.readFileSync(process.argv[2],"utf8"),source);
 fs.writeFileSync(process.argv[3],source);
 console.log('PASS exact Netlify source, TEST backend only, inline script parses');
