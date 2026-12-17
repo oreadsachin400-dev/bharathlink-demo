@@ -1,0 +1,30 @@
+name: Private TEST draft with anonymous denial gate
+on:
+  push:
+    branches: [review/netlify-read-connectivity-20261216]
+    paths: ['.github/workflows/bl-private-draft.yml']
+permissions:
+  contents: read
+concurrency: bl-stakeholder-private-preview
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: netlify-test-restricted
+    defaults:
+      run:
+        working-directory: review/private-draft
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: review/private-draft
+      - name: Reproduce the exact reviewed HTML without credentials
+        run: |
+          curl --proto '=https' --max-time 40 -fsS https://lighthearted-cranachan-fa6511.netlify.app/ -o source.html
+          node build.mjs source.html index.html
+      - name: Marker gate then draft only and recheck anonymous denial
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: python3 -I -u draft.py

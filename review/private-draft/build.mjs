@@ -1,0 +1,143 @@
+import repin from './csp.cjs';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {Script} from 'node:vm';
+import {requireSender,outboundFence,guardedDecode,failedRow,receiveFence} from './guards.mjs';
+let source=fs.readFileSync(process.argv[2],'utf8');
+assert.equal(createHash('sha256').update(source).digest('hex'),'1cebfda12e47423f63ef00662827c66c9bf8d0fb36ef4533067e243c0d4ac6bb');
+const key=fs.readFileSync('test-public.txt','utf8').trim();
+assert(/^sb_publishable_[A-Za-z0-9_-]{20,120}$/.test(key||''));
+const edit=(a,b)=>{assert.equal(source.split(a).length,2,a.slice(0,60));source=source.replace(a,()=>b)};
+source=source.replaceAll('lhaiwfdzynssgxmtlytl.supabase.co','fsdusofbpwdrdvgexxyw.supabase.co')
+  .replace(/SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_[^']+'/,()=> "SUPABASE_PUBLISHABLE_KEY: '"+key+"'");
+edit("setAccessToken(token) { const prev=this.accessToken; this.accessToken",`setAccessToken(token) {
+    const sameSession=(a,b)=>{try{const claims=t=>JSON.parse(atob(t.split(".")[1].replaceAll("-","+").replaceAll("_","/")));const x=claims(a),y=claims(b);return x.session_id&&x.session_id===y.session_id&&x.sub&&x.sub===y.sub&&x.iss===y.iss}catch{return false}};
+    if(!sameSession(this.accessToken,token)){
+    window.dispatchEvent(new Event('bl-owner-change'));
+    Mail.remote=[];Mail.refreshPromise=null;Mail.lastRefreshAt=0;Mail.composeSeed=null;Mail.query='';
+    E2EEBackend._activatePromise=null;
+    }
+    const prev=this.accessToken; this.accessToken`);
+const helpers=[requireSender,outboundFence,guardedDecode,failedRow,receiveFence].map(x=>x.toString().replaceAll('auth.c9Epoch','auth._sessionEpoch')).join('\n');
+edit('function KvRow(label, value)',helpers+'\n'+fs.readFileSync('blid.js','utf8')+'\nfunction KvRow(label, value)');
+for(const [anchor,ref] of [["KvRow('Account ID',p.account_id","p.user_id||''"],["KvRow('Account ID', q.account_id","q.user_id||''"],["KvRow('Identity', StatusBadge(sum.status",""],["KvRow('Age status', [Identity.ageLabel(i.ageStatus)",""]]){
+  edit(anchor,'permanentBlidRow('+ref+'),\n        '+anchor);
+}
+edit("const issued = !!(p.permanent_messaging_id && p.permanent_bharatmail_address);","const issued = !!(p.permanent_messaging_id && p.permanent_bharatmail_address && p.permanent_ids_issued_at);");
+edit('Permanent IDs were issued server-side from a verified legal identity. Display-name edits do not change them.','These TEST messaging and mail aliases do not prove legal identity or BLID issuance.');
+edit('this.refreshPromise=(async()=>{',`const mailToken=Supabase.accessToken,mailOwner=Supabase.authSubject(),mailEpoch=Supabase._sessionEpoch||0;
+    const guardMail=()=>{if(!mailOwner||mailToken!==Supabase.accessToken||mailOwner!==Supabase.authSubject()||mailEpoch!==(Supabase._sessionEpoch||0))throw Error('Mailbox session changed')};
+    const pending=this.refreshPromise=(async()=>{`);
+edit('let externalRows=[];\n','guardMail();let externalRows=[];\n');
+edit('this.remote=[...internal,...external];','guardMail();this.remote=[...internal,...external];');
+edit('finally(()=>{this.refreshPromise=null;});','finally(()=>{if(this.refreshPromise===pending)this.refreshPromise=null;});');
+edit('this._activatePromise=(async()=>{','const task=this._activatePromise=(async()=>{');
+edit('finally(()=>{this._activatePromise=null;});','finally(()=>{if(this._activatePromise===task)this._activatePromise=null;});');
+edit('if(st===true)return local;', 'if(st===true&&Supabase.authSubject()===me.id)return local;throw Error("Device inactive. Independent approval required.");');
+  const start='async receiveV2(conversationId, clearCutoff=null, latestOnly=false, latestLimit=50, beforeCursor=null){';
+  edit(start,start+'\n    const c9guard=receiveFence(Supabase,conversationId);');
+  edit('rows.push(...arr);\n    // Conversation RPC', 'c9guard(local,arr);rows.push(...arr);\n    // Conversation RPC');
+  edit('for(const r of (rows||[])){\n      try{\n        const header={v:2','for(const r of (rows||[])){\n      c9guard(local,[r]);try{\n        const header={v:2');
+  edit('    return out;\n  }\n};\n\n', '    c9guard(local);return out;\n  }\n};\n\n');
+  edit('const __v7local=await E2EEBackend.getLocal(currentUserId);',
+       'const c9id=bound.conversation_id,c9guard=receiveFence(Supabase,c9id);const __v7local=await E2EEBackend.getLocal(currentUserId);c9guard(__v7local);');
+  edit('for(const r of __v7raw){','c9guard(__v7local,__v7raw);for(const r of __v7raw){c9guard(__v7local,[r]);');
+  edit('received=__v7out.sort','c9guard(__v7local,__v7out);if(bound.conversation_id!==c9id)throw new Error("Chat changed");received=__v7out.sort');
+  for(const method of ['deriveWrapKey','deriveUnwrapKey']){
+    const start=source.indexOf('  async '+method+'('),end=source.indexOf('\n  },',start);
+    assert(start>0&&end>start&&end-start<1200);
+    const original=source.slice(start,end);
+    const scrub=original.replace('const a=new Uint8Array','let a,b,ikm;try{a=new Uint8Array')
+      .replace('const b=new Uint8Array','b=new Uint8Array').replace('const ikm=new Uint8Array','ikm=new Uint8Array');
+    assert(scrub.includes('try{a=')&&!scrub.includes('const ikm='));
+    edit(original,scrub+'}finally{a?.fill(0);b?.fill(0);ikm?.fill(0);}');
+  }
+  for(const [method,limit,obj] of [['sendV2','editV2','conv'],['editV2','deleteMessage','message']]){
+    const i=source.indexOf('  async '+method+'('),j=source.indexOf('  async '+limit+'(',i);
+    assert(i>0&&j>i);
+    const original=source.slice(i,j);
+    const check='c9send(local,me,'+obj+'.conversation_id);';
+    let block=original.replace('{\n','{\n    const c9send=outboundFence(Supabase);\n')
+      .replace('const devices=await',check+'const devices=await')
+      .replace('const rawKey=crypto.getRandomValues(new Uint8Array(32));',check+'requireSender(devices,local);const rawKey=crypto.getRandomValues(new Uint8Array(32));try{')
+      .replace(method==='sendV2'?'__timing.encrypt_wrap_ms':'await this.rpc(\'edit_my_encrypted_message\'',m=>'rawKey.fill(0);'+check+m)
+      .replace('try{await this.bindUploadedEncryptedMedia',check+'try{await this.bindUploadedEncryptedMedia')
+      .trimEnd();
+    assert(block.endsWith('},')&&block.includes('rawKey.fill(0)')&&block.includes('const c9send='));
+    edit(original,block.slice(0,-2)+'}finally{rawKey.fill(0);}} ,\n');
+  }
+  for(const [api,local,out] of [['this','local','out'],['E2EEBackend','__v7local','__v7out']]){
+    const begin=source.indexOf("const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:"+api+".unb64(r.wrap_iv)");
+    const last='const decoded='+api+'.dec.decode(pt);';
+    const end=source.indexOf(last,begin);
+    assert(begin>=0&&end>begin&&end-begin<900);
+    const block=source.slice(begin,end+last.length);
+    const parts=block.split('\n').map(l=>l.trim().slice(0,-1));
+    assert.equal(parts.length,4);
+    assert(parts[0].startsWith('const raw=await ')&&parts[2].startsWith('const pt=await '));
+    edit(block,'const decoded=await guardedDecode(()=>c9guard('+local+',[r]),()=>'+parts[0].slice(16)+',msgKey=>'+parts[2].slice(15)+',pt=>'+api+'.dec.decode(pt));');
+    edit('{'+out+".push({...r,text:'Unable to decrypt this message',decryptOk:false});".trim(), '{'+out+'.push(failedRow(r));');
+  }
+
+edit('const __v7local=await E2EEBackend.getLocal(currentUserId);','const __v7local=await E2EEBackend.activate();');
+edit('const c9send=outboundFence(Supabase);\n    const __t0=performance.now(), __timing={};',`const c9send=outboundFence(Supabase);
+    if(meta?.view_once!=null||meta?.disappearing!=null||meta?.disappearing_control!=null||
+       (typeof text==='string'&&text.startsWith('BLMSG1:'))||reply?.view_once||reply?.disappearing)
+      throw Error('Protected delivery unavailable on TEST. Message not sent.');
+    const __t0=performance.now(), __timing={};`);
+
+// Existing direct WebRTC channels. Cancel late permission results and scheduled reconnects.
+for(const [name,next,cleanup] of [['Voice','Video','cleanupMedia'],['Video','Group','cleanup']]){
+ const i=source.indexOf('  e2ee'+name+'CallChannel('),j=source.indexOf('  e2ee'+next+'CallChannel(',i);
+ assert(i>0&&j>i);
+ const old=source.slice(i,j);
+ const safe=old.replaceAll('navigator.mediaDevices.getUserMedia(', 'getMedia(').replace('let ws=null',`let mediaGeneration=0;
+    const getMedia=async constraints=>{
+      const generation=mediaGeneration,id=callId;
+      if(closed||!joined||!id||!Supabase.accessToken)throw Error('No active call');
+      const stream=await navigator.mediaDevices.getUserMedia(constraints);
+      if(closed||!joined||!Supabase.accessToken||generation!==mediaGeneration||id!==callId){
+        stream.getTracks().forEach(t=>t.stop());throw Error('Call ended');
+      }
+      return stream;
+    };
+    let ws=null`)
+  .replace('const '+cleanup+'=()=>{','const '+cleanup+'=()=>{mediaGeneration++;')
+  .replace('close(){ActiveCallNavigation.clear(api);',"close(){window.removeEventListener('bl-owner-change',retire);window.removeEventListener('pagehide',retire);ActiveCallNavigation.clear(api);")
+  .replace('return api;', "const retire=()=>api.close();window.addEventListener('bl-owner-change',retire);window.addEventListener('pagehide',retire);return api;");
+ assert(safe.includes('const retire=')&&safe.includes('mediaGeneration++;')&&safe.includes("removeEventListener('bl-owner-change'")&&safe.includes('getMedia('));
+ edit(old,safe);
+}
+
+// TEST has no atomic protected-send + gated key-claim contract. Reject
+// before media preparation as well as at the transport boundary.
+edit("const viewOnceCheck=h('input',{type:'checkbox','aria-label':'Send as view once'});",
+     "const viewOnceCheck=h('input',{type:'checkbox',disabled:true,'aria-label':'View once unavailable on TEST'});");
+edit('viewOnceCheck.disabled=items.length!==1;if(items.length!==1)viewOnceCheck.checked=false;',
+     'viewOnceCheck.disabled=true;viewOnceCheck.checked=false;');
+edit('Recipient can open this photo/video only once across their BharathLink devices. Available only for a single selected item.',
+     'Unavailable on TEST. Ordinary attachments remain accessible after opening.');
+edit('sendBtn.disabled=true;const cap=caption.value.trim();ov.remove();err.textContent=',"if(viewOnceCheck.checked||disappearingTtlSec){err.textContent='Protected delivery unavailable. Nothing uploaded.';return;}sendBtn.disabled=true;const cap=caption.value.trim();ov.remove();err.textContent=");
+edit('const uploadEncryptedMedia=async(file,kind)=>{\n',`const uploadEncryptedMedia=async(file,kind)=>{
+      if(disappearingTtlSec)throw Error('Protected delivery unavailable. Nothing uploaded.');
+`);
+const select='const chosen=allRows.filter(m=>selectedIds.has(String(m.message_id))&&!m._deleted&&m.decryptOk&&!m.view_once);';
+assert.equal(source.split(select).length,3);
+source=source.replaceAll(select,select+"if(chosen.some(m=>m.disappearing||m.disappearing_control))throw Error('Protected selection unavailable.');");
+edit('if(!message||message.sender_id!==me.id)',"if(message?.view_once||message?.disappearing||message?.disappearing_control||String(newText).startsWith('BLMSG1:'))throw Error('Protected edit unavailable.');if(!message||message.sender_id!==me.id)");
+const from=source.indexOf('    const setDisappearingTimer=async(sec)=>{');
+const until=source.indexOf('    };',source.indexOf('    const openDisappearingSheet=()=>{',from));
+assert(from>0&&until>from&&until-from<5500);
+edit(source.slice(from,until),`    const openDisappearingSheet=()=>{
+      closeChatMenu();closeDisappearingSheet();
+      Toast.show('Disappearing messages unavailable on TEST. Existing timers are preserved.');
+`);
+source=source.replaceAll('`⏱ New messages disappear after ${ttlLabel(disappearingTtlSec)}.`',
+   "'Existing timer · protected sending unavailable on TEST.'").replaceAll(' · server-protected',' · protection unconfirmed');
+assert(!source.includes('lhaiwfdzynssgxmtlytl'));
+new Script(source.split('<script>')[1].split('</script>')[0]);
+source=repin(fs.readFileSync(process.argv[2],"utf8"),source);
+fs.writeFileSync(process.argv[3],source);
+console.log('PASS exact Netlify source, TEST backend only, inline script parses');
+
