@@ -5,7 +5,9 @@ on:
     paths: ['.github/workflows/bl-private-draft.yml']
 permissions:
   contents: read
-concurrency: bl-stakeholder-private-preview
+concurrency:
+  group: bl-stakeholder-private-preview
+  cancel-in-progress: ${{ github.event.before == 'ca45d4ea995ffa972f710fc6c26b35f82b4a0689' }}
 jobs:
   draft:
     if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216' && github.run_attempt == 1
