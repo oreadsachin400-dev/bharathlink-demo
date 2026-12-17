@@ -22,3 +22,4 @@ jobs:
           source "$RUNNER_TEMP/call-bridge/bin/activate"
           python -m pip install --only-binary=:all: 'PyJWT==2.10.1' 'cryptography==46.0.3' 'cffi==2.0.0' 'pycparser==2.23'
           PYTHONPATH="$GITHUB_WORKSPACE/pinned-kyc/tests/kyc212" python -u security-review/call-verifier-20261217/verifier-bridge.test.py
+          PYTHONPATH="$GITHUB_WORKSPACE/pinned-kyc/tests/kyc212" PYTHON="$RUNNER_TEMP/call-bridge/bin/python" node security-review/call-verifier-20261217/bridge-e2e.test.mjs
