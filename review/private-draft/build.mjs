@@ -235,6 +235,21 @@ edit('No E2EE device is registered for this account yet. Activate this browser b
      'No registered E2EE device. Check enrollment below.');
 edit("Button('Activate E2EE on this browser'", "Button('Check registered E2EE device'");
 assert(!source.includes("'/rest/v1/messaging_devices',{method:'POST'"));
+// Retire the automatic 25519 plumbing test. Do not open or migrate its IndexedDB.
+const oldStart=source.indexOf('   5D. E2EE V2 DEVICE REGISTRATION TEST');
+const oldEnd=source.indexOf('   5E. ENCRYPTED LOCATION SHARING',oldStart);
+assert(oldStart>0&&oldEnd>oldStart&&oldEnd-oldStart<16000);
+edit(source.slice(oldStart,oldEnd),'');
+between("      Section('E2EE V2 device test',","      Section('App Lock & Chat Lock',",`      Section('Secure messaging enrollment',
+        h('p',{class:'hint'},'Check independent device authorization. Existing test keys stay on this browser.'),
+        Button('Open E2EE enrollment',{variant:'secondary',onClick:()=>Router.go('/linked-devices')})),
+`);
+between('  /* ----- E2EE V2 device registration test','  notFound(back)', '');
+edit('view: () => Views.e2eeV2Test()', 'view: () => Views.linkedDevices()');
+edit("if(Router.current()==='/linked-devices')renderRows();",
+     "if(['/linked-devices','/e2ee-v2-test'].includes(Router.current()))renderRows();");
+for(const removed of ['register_e2ee_v2_device','E2EEV2DeviceTest','bharathlink-e2ee-v2-device-test','Forget local test device','e2eeV2Test('])
+  assert(!source.includes(removed),'legacy registration path survived: '+removed);
 source=repin(fs.readFileSync(process.argv[2],"utf8"),source);
 fs.writeFileSync(process.argv[3],source);
 console.log('PASS exact Netlify source, TEST backend only, inline script parses');

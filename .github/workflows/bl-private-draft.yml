@@ -1,4 +1,4 @@
-name: Private TEST E2EE enrollment status with anonymous denial gate
+name: Private TEST enrollment without legacy V2 registration
 on:
   push:
     branches: [review/netlify-read-connectivity-20261216]
