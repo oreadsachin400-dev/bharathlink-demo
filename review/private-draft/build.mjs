@@ -135,6 +135,40 @@ edit(source.slice(from,until),`    const openDisappearingSheet=()=>{
 `);
 source=source.replaceAll('`⏱ New messages disappear after ${ttlLabel(disappearingTtlSec)}.`',
    "'Existing timer · protected sending unavailable on TEST.'").replaceAll(' · server-protected',' · protection unconfirmed');
+edit("ageLabel(a) { return a === 'adult' ? '18+' : 'Under 18'; }",
+  "ageLabel(a) { return a==='adult'||a==='18_plus'?'18+':a==='minor'||a==='under_18'?'Under 18':'Not declared'; }");
+edit("Identity.ageLabel(i.ageStatus), h('span', { class: 'hint' }, 'Self-declared')",
+  "Identity.ageLabel(i.ageStatus), Identity.ageLabel(i.ageStatus)==='Not declared'?null:h('span', { class: 'hint' }, 'Self-declared')");
+edit(".idblock__text{flex:1;min-width:0;font-size:1.1875rem;font-weight:700;color:var(--ink);overflow-wrap:break-word;",
+     ".idblock__text{flex:1;min-width:0;font-size:1.1875rem;font-weight:700;color:var(--text);overflow-wrap:anywhere;");
+edit("const rows = await this.request('/rest/v1/profiles?select=user_id,account_id,",
+     "const owner=this.authSubject();if(!owner)throw Error('Sign in again');const rows = await this.request('/rest/v1/profiles?user_id=eq.'+encodeURIComponent(owner)+'&select=user_id,account_id,");
+edit("return Array.isArray(rows) ? (rows[0] || null) : null;\n  },\n  async myIdentityIds",
+     "if(owner!==this.authSubject()||!Array.isArray(rows)||rows[0]?.user_id!==owner)throw Error('Signed-in profile unavailable');return rows[0];\n  },\n  async myIdentityIds");
+edit("onboard: Store.state.ids ? '/onboard/ids'", "onboard: (Supabase.accessToken||Store.state.ids) ? '/onboard/ids'");
+source=source.replace('</head>', '<style>.idblock{background:#101b32!important}.idblock .idblock__value .idblock__text{color:#f8fafc!important;-webkit-text-fill-color:#f8fafc!important}.idblock .idblock__label{color:#cbd5e1!important}</style></head>');
+edit('  onboardIdentity() {','  onboardIdentity() {if(Supabase.accessToken)return this.onboardIds();');
+edit("  onboardIds() {",`  onboardIds() {
+    if(Supabase.accessToken){
+      const owner=Supabase.authSubject(),epoch=Supabase._sessionEpoch;
+      const panel=h('div',{'aria-live':'polite'},'Loading signed-in TEST profile…');
+      let stopped=false;
+      const stop=()=>{stopped=true;panel.replaceChildren('Reopen your signed-in profile.');
+        window.removeEventListener('bl-owner-change',stop);window.removeEventListener('pagehide',stop)};
+      window.addEventListener('bl-owner-change',stop);
+      window.addEventListener('pagehide',stop);
+      const current=()=>!stopped&&owner&&owner===Supabase.authSubject()&&epoch===Supabase._sessionEpoch&&Supabase.accessToken;
+      Supabase.myProfile().then(p=>{
+        if(!current()||p?.user_id!==owner||!p.account_id||p.account_id!==Store.state.account?.accountId)return stop();
+        const mail=p.bharatmail_address||p.bharatmail_id;
+        panel.replaceChildren(h('p',{class:'lede'},'These account addresses are separate from your permanent BLID.'),
+          permanentBlidRow(owner),
+          p.messaging_id?IdBlock('Messaging ID',p.messaging_id,'chat'):'Messaging ID unavailable',
+          mail?IdBlock('BharathMail ID',mail,'mail'):'BharathMail ID unavailable',
+          Button('Continue to backup setup',{onClick:()=>current()&&Router.go('/onboard/backup')}));
+      }).catch(stop);
+      return Screen({title:'Your TEST account',children:[panel]});
+    }`);
 assert(!source.includes('lhaiwfdzynssgxmtlytl'));
 new Script(source.split('<script>')[1].split('</script>')[0]);
 source=repin(fs.readFileSync(process.argv[2],"utf8"),source);

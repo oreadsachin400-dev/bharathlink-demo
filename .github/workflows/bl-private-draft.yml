@@ -1,4 +1,4 @@
-name: Private TEST draft with anonymous denial gate
+name: Private TEST profile correction with anonymous denial gate
 on:
   push:
     branches: [review/netlify-read-connectivity-20261216]

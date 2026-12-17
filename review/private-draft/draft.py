@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 domain='lighthearted-cranachan-fa6511.netlify.app'
 published='6adee50ef14e46b9effd1afc'
-expected='cb9e048658422dae155f93c740253374317290c239aa0bece56e14be3231f2e5'
+expected='3aa51e79dffef4d58ad00ad9166cad7f0f325a9465f9896dd47b4b6825b3f95a'
 class NoRedirect(req.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 client=req.build_opener(NoRedirect)

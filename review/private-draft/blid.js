@@ -38,7 +38,7 @@ function permanentBlidRow(profileOwner=null){
     if((LockSecurity.appLockEnabled()&&!LockSecurity._appUnlocked)||!current()||controller.signal.aborted||claims.exp*1000<=Date.now())return retire();
     if(result?.environment!=='TEST'||result.identity_verified!==false)throw Error();
     if(result.status==='NOT_AVAILABLE'&&result.blid===null){
-      label.textContent='Unavailable for this TEST session';return;
+      label.textContent='No BLID returned. Sign in with the originally linked TEST account. If already signed in there, renew your session.';return;
     }
     if(result.status!=='SYNTHETIC_TEST_ONLY'||!uuid(result.blid))throw Error();
     label.textContent=result.blid+' · Synthetic TEST identity · No legal verification';
