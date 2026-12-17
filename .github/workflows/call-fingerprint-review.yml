@@ -13,3 +13,4 @@ jobs:
       - run: node --version && node security-review/call-verifier-20261217/fingerprint.test.mjs
       - run: node security-review/call-verifier-20261217/signature.test.mjs
       - run: node security-review/call-verifier-20261217/gateway.test.mjs
+      - run: node security-review/call-verifier-20261217/session-adapter.test.mjs
