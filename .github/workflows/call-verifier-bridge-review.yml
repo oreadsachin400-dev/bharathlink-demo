@@ -1,0 +1,24 @@
+name: Calling verifier bridge review
+on:
+  push:
+    branches: ['review/call-verifier-20261217-029']
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: db57de6a9e67f483426570549f060c5e63f368b0
+          path: pinned-kyc
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/call-bridge"
+          source "$RUNNER_TEMP/call-bridge/bin/activate"
+          python -m pip install --only-binary=:all: 'PyJWT==2.10.1' 'cryptography==46.0.3' 'cffi==2.0.0' 'pycparser==2.23'
+          PYTHONPATH="$GITHUB_WORKSPACE/pinned-kyc/tests/kyc212" python -u security-review/call-verifier-20261217/verifier-bridge.test.py
