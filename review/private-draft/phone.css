@@ -25,3 +25,29 @@
   #app .bl-detail-main :is(.bl-local-summary button,.bl-detail-action){min-width:0!important;height:auto!important;white-space:normal!important;line-height:1.4!important;padding:10px!important}
   #app .bl-detail-main .bl-local-summary button{color:#fff!important;background:#182c50!important;border:1px solid #829bbc!important}
 }
+/* WEB-13. Keep the localized date inside its own track and reserve both edges. */
+@media(max-width:600px){
+  #app .bl-mail-screen-v54j .bl-mail-shell .bl-mail-row{
+    grid-template-columns:38px minmax(0,1fr) clamp(74px,22vw,96px)!important;
+  }
+  #app .bl-mail-screen-v54j .bl-mail-meta{width:100%;min-width:0}
+  #app .bl-mail-screen-v54j .bl-mail-time{
+    width:100%;white-space:normal!important;overflow-wrap:anywhere;
+    line-height:1.35;font-variant-numeric:tabular-nums;
+  }
+  #app .bl-mail-screen-v54j .bl-mail-from{flex:1 1 0;min-width:0}
+  #app .screen.bl-mail-screen-v54j.bl-mail-sticky-v38>.content{
+    width:100%;max-width:100%;
+    padding-left:calc(12px + env(safe-area-inset-left))!important;
+    padding-right:calc(12px + env(safe-area-inset-right))!important;
+  }
+  #app .bl-mail-screen-v54j .bl-mail-tools{grid-template-columns:minmax(0,1fr)}
+  #app .bl-mail-screen-v54j .bl-mail-sync{flex:1 0 100%;text-align:start}
+  #app .bl-mail-screen-v54j>.bottomnav{
+    box-sizing:border-box;left:0;right:0;transform:none;margin-inline:auto;
+    width:auto;grid-template-columns:repeat(6,minmax(0,1fr));
+    padding-left:calc(4px + env(safe-area-inset-left));
+    padding-right:calc(4px + env(safe-area-inset-right));
+  }
+  #app .bl-mail-screen-v54j>.bottomnav a{min-width:0}
+}
