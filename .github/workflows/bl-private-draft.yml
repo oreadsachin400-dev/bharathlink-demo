@@ -1,4 +1,4 @@
-name: WEB-13 restricted TEST draft integrity
+name: WEB-13 final layout restricted TEST draft integrity
 on:
   push:
     branches: [review/netlify-read-connectivity-20261216]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   draft:
-    if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216' && github.run_attempt == 1 && github.event.before == '88d1a082d0d2ce820d2b5489de2b01572ee8fb5d'
+    if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216' && github.run_attempt == 1 && github.event.before == '682c93456a345533149f9f937f78dce78fef850c'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     environment: netlify-test-restricted
@@ -24,7 +24,7 @@ jobs:
           sparse-checkout: review/private-draft
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 106ae243caefcd5aeee1b1ab5a60751f727d99dc
+          ref: 579f9055e4034313976586932715b3617b3fcbd0
           persist-credentials: false
           sparse-checkout: review/private-draft
           path: approved
@@ -33,7 +33,7 @@ jobs:
         run: |
           curl --proto '=https' --max-time 40 -fsS https://lighthearted-cranachan-fa6511.netlify.app/ -o source.html
           node build.mjs source.html index.html
-          echo 'f66a892916970840e70508c6482257642a9f05430e6c0c93fd995d514aef763c  index.html' | sha256sum -c -
+          echo 'e6f0e8f3d9b11e2bd5174a25d14f3aa124f709a41ae1ab513f842a3937e949e3  index.html' | sha256sum -c -
           cp index.html "$GITHUB_WORKSPACE/review/private-draft/index.html"
       - name: Check restricted access and verify unpublished draft bytes
         env:

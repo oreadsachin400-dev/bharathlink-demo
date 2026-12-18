@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 domain='lighthearted-cranachan-fa6511.netlify.app'
 published='6adee50ef14e46b9effd1afc'
-expected='f66a892916970840e70508c6482257642a9f05430e6c0c93fd995d514aef763c'
+expected='e6f0e8f3d9b11e2bd5174a25d14f3aa124f709a41ae1ab513f842a3937e949e3'
 class NoRedirect(req.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 client=req.build_opener(NoRedirect)
@@ -102,7 +102,13 @@ if __name__=='__main__':
     html=Path('index.html').read_bytes()
     assert hashlib.sha256(html).hexdigest()==expected
     sid=live()['id']
-    prior='6b2462cbcea33f796040893c'
+    prior='6b2534ecb364a36b8c28f6f3'
+    def check_previous():
+        for deploy,sha in [(prior,'f66a892916970840e70508c6482257642a9f05430e6c0c93fd995d514aef763c'),('6b2462cbcea33f796040893c','4abc9e68bc1a7bf31f737920cf5498258f689bd18b01ed272d869672fe62b7f5')]:
+            assert metadata(deploy)['state']=='ready'
+            assert hashlib.sha256(api('deploys/'+deploy+'/files/index.html?raw=true')).hexdigest()==sha
+        print('Prior private artifacts unchanged')
+    check_previous()
     assert metadata(prior)['state']=='ready'
     denied('https://'+prior+'--'+domain,b'bl20_my_e2ee_trust_status')
     marker=secrets.token_hex(32).encode()
@@ -114,6 +120,7 @@ if __name__=='__main__':
     assert remote==html and hashlib.sha256(remote).hexdigest()==expected
     print('PASS exact deploy readback SHA256',expected)
     assert metadata(prior)['state']=='ready'
+    check_previous()
     print('Prior draft retained. Published ID verified',published)
     assert live()['id']==sid
     print('Public deploy unchanged. TEST owner URL',candidate)
