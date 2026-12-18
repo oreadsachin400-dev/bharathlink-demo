@@ -1,0 +1,27 @@
+@media(max-width:600px){
+  #app .screen,#app .screen>.content,#app .screen>.topbar,#app .screen>.topbar h1,
+  #app .bl-mail-shell,#app .bl-mail-shell *, .bl-compose-screen,.bl-compose-screen *{box-sizing:border-box;min-width:0}
+  #app .screen>.topbar h1,#app .screen>.content{overflow-wrap:anywhere}
+  #app .bl-mail-shell{margin-inline:0!important;max-width:100%;overflow-wrap:anywhere}
+  #app .bl-mail-shell :is(.bl-mail-top,.bl-mail-toolrow,.bl-assistant-entry,.bl-mail-addressrow){flex-wrap:wrap!important;height:auto!important}
+  #app .bl-mail-shell .bl-mail-brand{flex:1 1 8rem!important}
+  #app .bl-mail-shell :is(.bl-mail-brand strong,.bl-mail-address,.bl-mail-idlabel,.bl-mail-identity-badge,.bl-mail-sync,.bl-mail-notify,.bl-assistant-entry__copy span),
+  .bl-compose-screen .bl-compose-from{white-space:normal!important;line-height:1.4!important;height:auto!important;overflow-wrap:anywhere!important}
+  #app .bl-mail-shell .bl-mail-address{flex:1 1 10rem!important}
+  #app .bl-mail-shell .bl-mail-list{grid-template-columns:minmax(0,1fr)}
+  #app .bl-mail-shell .bl-mail-row{height:auto!important;grid-template-columns:38px minmax(0,1fr) 60px!important;gap:6px!important}
+  #app .bl-mail-shell .bl-mail-subjectline{display:grid!important;grid-template-columns:minmax(0,1fr) auto;white-space:normal}
+  #app .bl-mail-shell .bl-mail-sep{display:none}
+  #app .bl-mail-shell .bl-mail-preview{grid-column:1/-1}
+  #app .bl-mail-shell :is(.bl-mail-preview,.bl-mail-subject,.bl-mail-from){line-height:1.4!important;height:auto!important;white-space:normal!important;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  #app .bl-mail-shell .bl-assistant-entry__open{background:#142650!important;color:white!important}
+  .bl-compose-screen{padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);padding-top:env(safe-area-inset-top)}
+  .bl-compose-screen .bl-compose-topbar{grid-template-columns:44px minmax(0,1fr) repeat(3,44px);height:auto;flex-basis:auto;min-height:64px;overflow-wrap:anywhere}
+  .bl-compose-screen .bl-compose-line{height:auto!important;overflow-wrap:anywhere}
+}
+@media(max-width:600px){
+  #app .bl-detail-main{min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+  #app .bl-detail-main :is(.bl-detail-actions,.bl-local-summary){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))!important;gap:8px}
+  #app .bl-detail-main :is(.bl-local-summary button,.bl-detail-action){min-width:0!important;height:auto!important;white-space:normal!important;line-height:1.4!important;padding:10px!important}
+  #app .bl-detail-main .bl-local-summary button{color:#fff!important;background:#182c50!important;border:1px solid #829bbc!important}
+}

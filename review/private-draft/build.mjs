@@ -250,6 +250,8 @@ edit("if(Router.current()==='/linked-devices')renderRows();",
      "if(['/linked-devices','/e2ee-v2-test'].includes(Router.current()))renderRows();");
 for(const removed of ['register_e2ee_v2_device','E2EEV2DeviceTest','bharathlink-e2ee-v2-device-test','Forget local test device','e2eeV2Test('])
   assert(!source.includes(removed),'legacy registration path survived: '+removed);
+import {patch} from './transport.mjs';
+source=patch(source,fs.readFileSync('phone.css','utf8'));
 source=repin(fs.readFileSync(process.argv[2],"utf8"),source);
 fs.writeFileSync(process.argv[3],source);
 console.log('PASS exact Netlify source, TEST backend only, inline script parses');
