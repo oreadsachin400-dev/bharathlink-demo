@@ -254,6 +254,8 @@ import {patch} from './transport.mjs';
 source=patch(source,fs.readFileSync('phone.css','utf8'));
 import {secureCore} from "./secure-core.mjs";
 source=secureCore(source);
+import {admission} from "./admission.mjs";
+source=admission(source);
 source=repin(fs.readFileSync(process.argv[2],"utf8"),source);
 fs.writeFileSync(process.argv[3],source);
 console.log('PASS exact Netlify source, TEST backend only, inline script parses');
