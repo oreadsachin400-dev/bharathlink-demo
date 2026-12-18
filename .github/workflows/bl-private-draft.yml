@@ -1,4 +1,4 @@
-name: Private TEST enrollment without legacy V2 registration
+name: WEB-13 restricted TEST draft integrity
 on:
   push:
     branches: [review/netlify-read-connectivity-20261216]
@@ -7,10 +7,10 @@ permissions:
   contents: read
 concurrency:
   group: bl-stakeholder-private-preview
-  cancel-in-progress: ${{ github.event.before == 'ca45d4ea995ffa972f710fc6c26b35f82b4a0689' }}
+  cancel-in-progress: false
 jobs:
   draft:
-    if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/review/netlify-read-connectivity-20261216' && github.run_attempt == 1 && github.event.before == '88d1a082d0d2ce820d2b5489de2b01572ee8fb5d'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     environment: netlify-test-restricted
@@ -22,11 +22,20 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: review/private-draft
-      - name: Build guarded single-owner E2EE preview without modifying the original draft
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 106ae243caefcd5aeee1b1ab5a60751f727d99dc
+          persist-credentials: false
+          sparse-checkout: review/private-draft
+          path: approved
+      - name: Build immutable WEB-13 source
+        working-directory: approved/review/private-draft
         run: |
           curl --proto '=https' --max-time 40 -fsS https://lighthearted-cranachan-fa6511.netlify.app/ -o source.html
           node build.mjs source.html index.html
-      - name: Verify prior marker and published ID before guarded draft retry
+          echo 'f66a892916970840e70508c6482257642a9f05430e6c0c93fd995d514aef763c  index.html' | sha256sum -c -
+          cp index.html "$GITHUB_WORKSPACE/review/private-draft/index.html"
+      - name: Check restricted access and verify unpublished draft bytes
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: python3 -I -u draft.py

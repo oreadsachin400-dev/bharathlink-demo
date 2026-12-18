@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 domain='lighthearted-cranachan-fa6511.netlify.app'
 published='6adee50ef14e46b9effd1afc'
-expected='4abc9e68bc1a7bf31f737920cf5498258f689bd18b01ed272d869672fe62b7f5'
+expected='f66a892916970840e70508c6482257642a9f05430e6c0c93fd995d514aef763c'
 class NoRedirect(req.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 client=req.build_opener(NoRedirect)
@@ -19,6 +19,8 @@ def api(path,body=None,method='GET'):
     else: assert method=='GET' and body is None
     request=req.Request('https://api.netlify.com/api/v1/'+path,data=body,headers=headers,method=method)
     with client.open(request,timeout=35) as r:
+        if path.endswith('/files/index.html?raw=true'):
+            return r.read(4000000)
         if method!='PUT': return json.load(r)
 def live():
     s=api('sites/'+domain)
@@ -100,9 +102,18 @@ if __name__=='__main__':
     html=Path('index.html').read_bytes()
     assert hashlib.sha256(html).hexdigest()==expected
     sid=live()['id']
-    inspect_previous()
+    prior='6b2462cbcea33f796040893c'
+    assert metadata(prior)['state']=='ready'
+    denied('https://'+prior+'--'+domain,b'bl20_my_e2ee_trust_status')
     marker=secrets.token_hex(32).encode()
     draft(marker,marker)
     candidate=draft(html,marker)
+    did=urlsplit(candidate).hostname.split('--')[0]
+    assert did!=prior and metadata(did)['state']=='ready'
+    remote=api('deploys/'+did+'/files/index.html?raw=true')
+    assert remote==html and hashlib.sha256(remote).hexdigest()==expected
+    print('PASS exact deploy readback SHA256',expected)
+    assert metadata(prior)['state']=='ready'
+    print('Prior draft retained. Published ID verified',published)
     assert live()['id']==sid
     print('Public deploy unchanged. TEST owner URL',candidate)
