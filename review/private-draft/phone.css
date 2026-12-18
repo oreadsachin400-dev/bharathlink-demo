@@ -38,16 +38,36 @@
   #app .bl-mail-screen-v54j .bl-mail-from{flex:1 1 0;min-width:0}
   #app .screen.bl-mail-screen-v54j.bl-mail-sticky-v38>.content{
     width:100%;max-width:100%;
-    padding-left:calc(12px + env(safe-area-inset-left))!important;
-    padding-right:calc(12px + env(safe-area-inset-right))!important;
+
   }
   #app .bl-mail-screen-v54j .bl-mail-tools{grid-template-columns:minmax(0,1fr)}
   #app .bl-mail-screen-v54j .bl-mail-sync{flex:1 0 100%;text-align:start}
-  #app .bl-mail-screen-v54j>.bottomnav{
-    box-sizing:border-box;left:0;right:0;transform:none;margin-inline:auto;
-    width:auto;grid-template-columns:repeat(6,minmax(0,1fr));
-    padding-left:calc(4px + env(safe-area-inset-left));
-    padding-right:calc(4px + env(safe-area-inset-right));
+
+}
+/* Shared phone shell. Preserve the viewport meta and user zoom. */
+@media(max-width:600px){
+  #app .screen{
+    --edge-l:env(safe-area-inset-left,0px);
+    --edge-r:env(safe-area-inset-right,0px);
   }
-  #app .bl-mail-screen-v54j>.bottomnav a{min-width:0}
+  #app .screen:has(>.bottomnav)>.topbar{
+    padding-left:calc(8px + var(--edge-l))!important;
+    padding-right:calc(8px + var(--edge-r))!important;
+  }
+  #app .screen:has(>.bottomnav)>.content{
+    padding-left:calc(12px + var(--edge-l))!important;
+    padding-right:calc(12px + var(--edge-r))!important;
+  }
+  #app .screen>.bottomnav{
+    left:0;right:0;transform:none;margin-inline:auto;width:auto;
+    box-sizing:border-box;grid-template-columns:repeat(6,minmax(0,1fr));
+    padding-left:calc(4px + var(--edge-l));padding-right:calc(4px + var(--edge-r));
+  }
+  #app .screen>.bottomnav a{min-width:0}
+}
+/* Avoid automatic focus magnification on iOS without limiting manual zoom. */
+@media(pointer:coarse){
+  #app .screen :is(input.input,textarea.input,select.input,.bl-mail-search,.bl-msg-search,.blx-control,.bl-dir-quick__input){
+    font-size:max(16px,1rem)!important;
+  }
 }

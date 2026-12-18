@@ -20,7 +20,7 @@ const body=`<div id="app"><div class="screen bl-mail-sticky-v38 bl-mail-screen-v
  for(const width of [402,393,375,320]){
   await page.setViewportSize({width,height:874});
   for(const inset of [0,24]){
-   const css=styles.replaceAll('env(safe-area-inset-left)',inset+'px');
+   const css=styles.replaceAll('env(safe-area-inset-left)',inset+'px').replaceAll('env(safe-area-inset-left,0px)',inset+'px');
    await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'+css+body);
    const errors=await page.evaluate(({width,inset})=>{
     const errors=[],el=q=>document.querySelector(q),rect=q=>el(q).getBoundingClientRect();
